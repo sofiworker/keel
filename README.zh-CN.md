@@ -21,7 +21,7 @@ Keel 意为船的「龙骨」；各包职责独立，可以按需组合。
 | 工具 | 缓存、配置、压缩、加解密、错误、日志、重试与反射 | [包使用指南](docs/zh-CN/README.md#包使用指南) |
 | 基础设施 | DNS、服务发现、负载均衡与 SQL | [DNS](docs/zh-CN/dns.md)、[服务发现](docs/zh-CN/discovery.md)、[SQL](docs/zh-CN/sql.md) |
 | 可观测性 | 后端无关的追踪与指标接口，4 个可选后端模块 | [可观测性](docs/zh-CN/telemetry.md) |
-| Agent | 模型与工具调用、会话、上下文预算与内存 Sandbox | [Agent SDK](docs/zh-CN/agent.md) |
+| Agent | 会话循环、模型请求、工具分发和请求历史准备 | [Agent 循环测试](agent/loop_test.go) |
 
 ## 安装
 
@@ -48,6 +48,11 @@ import (
 ```
 
 [使用说明](docs/zh-CN/usage.md)提供完整可运行的 HTTP 和内存缓存示例。
+
+用 `agent.New(generate, options...)` 创建 Agent，再调用
+`a.Run(ctx, next, dispatch)`。输入源提供用户消息和工具结果，分发函数
+负责交付答复和转发工具调用。Run 返回会话历史和执行错误。可选的
+`WithContext` 函数为每次模型请求准备历史。
 
 ## 文档
 

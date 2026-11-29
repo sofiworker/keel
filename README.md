@@ -22,7 +22,7 @@ A keel is the backbone of a ship; each package supplies a part of an application
 | Utilities | Cache, configuration, compression, cryptography, errors, logging, retries and reflection | [Package guides](docs/README.md#package-guides) |
 | Infrastructure | DNS, service discovery, load balancing and SQL | [DNS](docs/dns.md), [discovery](docs/discovery.md), [SQL](docs/sql.md) |
 | Telemetry | Backend-neutral tracing and metrics with four optional backend modules | [Telemetry](docs/telemetry.md) |
-| Agents | Model/tool execution, sessions, context budgets and in-memory sandboxes | [Agent SDK](docs/agent.md) |
+| Agents | Session loop, model requests, tool dispatch and request history preparation | [Agent loop tests](agent/loop_test.go) |
 
 ## Installation
 
@@ -50,6 +50,12 @@ import (
 ```
 
 [Usage](docs/usage.md) contains complete runnable HTTP and in-memory cache examples.
+
+Create an Agent with `agent.New(generate, options...)`, then call
+`a.Run(ctx, next, dispatch)`. The input source supplies user messages and tool
+results. Dispatch delivers answers and forwards tool calls. Run returns the
+session history and any error. The optional `WithContext` function prepares
+the history for each model request.
 
 ## Documentation
 
