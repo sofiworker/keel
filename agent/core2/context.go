@@ -15,6 +15,7 @@ type ContextEntry struct {
 	Messages   []Message
 	Summary    string
 	References []OffloadReference
+	Labels     []Label
 }
 type ContextState struct {
 	Version       uint64
@@ -112,8 +113,25 @@ func (c *Context) prepare(ctx context.Context, state ContextState, binding Bindi
 				}
 				messages[i].Content += "\n" + text
 			}
+			for _, label := range messages[i].Labels {
+				text, err := c.labels.Render(label)
+				if err != nil {
+					return PreparedRequest{}, err
+				}
+				messages[i].Content += "\n" + text
+			}
 			request.GroupIDs = append(request.GroupIDs, entry.ID)
 			request.Messages = append(request.Messages, messages[i])
+		}
+		if len(entry.Labels) > 0 && len(request.Messages) > 0 {
+			last := &request.Messages[len(request.Messages)-1]
+			for _, label := range entry.Labels {
+				text, err := c.labels.Render(label)
+				if err != nil {
+					return PreparedRequest{}, err
+				}
+				last.Content += "\n" + text
+			}
 		}
 	}
 	counter := binding.Counter

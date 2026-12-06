@@ -4,8 +4,6 @@ import (
 	"context"
 	"io"
 	"sync"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 type Priority uint8
@@ -71,7 +69,7 @@ func (q *Queue[T]) EnqueueBatch(ctx context.Context, items []QueueItem[T]) ([]st
 			return nil, ErrInput
 		}
 		if items[i].ID == "" {
-			items[i].ID = id.NewV7()
+			items[i].ID = newID()
 		}
 		if seen[items[i].ID] {
 			return nil, ErrConflict
@@ -239,7 +237,7 @@ func (q *Queue[T]) TryEnqueue(item QueueItem[T]) error {
 		return ErrQueueFull
 	}
 	if item.ID == "" {
-		item.ID = id.NewV7()
+		item.ID = newID()
 	}
 	q.items = append(q.items, item)
 	q.signal()

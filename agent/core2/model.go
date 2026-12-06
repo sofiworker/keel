@@ -14,6 +14,7 @@ type Model struct {
 	Stream             bool
 	SupportsTools      bool
 	SupportsCompaction bool
+	SupportsMedia      bool
 }
 
 type Binding struct {

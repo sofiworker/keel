@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -129,4 +130,61 @@ func TestModelCompactorAndLabels(t *testing.T) {
 	if err != nil || strings.Contains(rendered, "</context_summary></") {
 		t.Fatal(rendered, err)
 	}
+}
+
+func TestLabelExtensibility(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("TypedAndSelfRenderingAndDefaultFallback", func(t *testing.T) {
+		type memoryData struct{ Key string }
+		type customSelf struct{ Note string }
+
+		reg := labels{
+			"memory": TypedLabelRenderer(func(d memoryData) (string, error) {
+				return "[mem:" + d.Key + "]", nil
+			}),
+			"": LabelRendererFunc(func(l Label) (string, error) {
+				return "[fallback:" + l.Name + "]", nil
+			}),
+		}
+
+		out, err := reg.Render(Label{Name: "memory", Data: memoryData{Key: "user_pref"}})
+		if err != nil || out != "[mem:user_pref]" {
+			t.Fatalf("unexpected typed render: %q err=%v", out, err)
+		}
+
+		out, err = reg.Render(Label{Name: "self", Data: LabelRendererFunc(func(Label) (string, error) {
+			return "[self-rendered]", nil
+		})})
+		if err != nil || out != "[self-rendered]" {
+			t.Fatalf("unexpected self render: %q err=%v", out, err)
+		}
+
+		out, err = reg.Render(Label{Name: "unknown", Data: customSelf{Note: "x"}})
+		if err != nil || out != "[fallback:unknown]" {
+			t.Fatalf("unexpected fallback render: %q err=%v", out, err)
+		}
+	})
+
+	t.Run("MessageAndEntryLabelsInAgentRun", func(t *testing.T) {
+		var seen Request
+		agent := newTestAgent(t, ClientFunc(func(_ context.Context, req Request) (Response, error) {
+			seen = req
+			return final("ok"), nil
+		}), WithDefaultLabelRenderer(LabelRendererFunc(func(l Label) (string, error) {
+			return fmt.Sprintf("[%s:%v]", l.Name, l.Data), nil
+		})))
+
+		err := agent.Run(ctx, MessagesSource(Message{
+			Role:    User,
+			Content: "hello",
+			Labels:  []Label{{Name: "custom.hint", Data: "use-cache"}},
+		}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(seen.Messages) != 1 || !strings.Contains(seen.Messages[0].Content, "[custom.hint:use-cache]") {
+			t.Fatalf("expected custom label in request content, got %+v", seen.Messages)
+		}
+	})
 }

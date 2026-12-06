@@ -73,6 +73,34 @@ func ExampleFileSource() {
 	// received: second
 }
 
+func ExampleTextChanSource() {
+	agent, err := core2.NewAgent(exampleSimpleBinding(), core2.WithPrompt(core2.StaticPrompt("Answer briefly.")))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	inputs := make(chan string, 2)
+	inputs <- "first"
+	inputs <- "second"
+	close(inputs)
+
+	dispatch := core2.NewChanDispatch(16)
+	if err := agent.Run(context.Background(), core2.TextChanSource{Ch: inputs}, dispatch); err != nil {
+		fmt.Println(err)
+		return
+	}
+	dispatch.Close()
+
+	for n := range dispatch.C() {
+		if n.Event != nil && n.Event.Kind == "TurnFinished" && n.Event.Message != nil {
+			fmt.Println(n.Event.Message.Content)
+		}
+	}
+	// Output:
+	// received: first
+	// received: second
+}
+
 func ExampleTopicSource() {
 	subscription := &exampleSubscription{}
 	agent, err := core2.NewAgent(exampleSimpleBinding(), core2.WithPrompt(core2.StaticPrompt("Answer briefly.")))

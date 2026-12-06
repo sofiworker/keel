@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"sync"
 	"time"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 type Limits struct {
@@ -63,7 +61,7 @@ type Agent struct {
 type Option func(*Agent) error
 
 func New(binding Binding, options ...Option) (*Agent, error) {
-	a := &Agent{id: id.NewV7(), binding: binding, models: make(map[string]Binding), modelVersions: make(map[string]Binding), store: NewMemoryStore(), workspaceResolver: DefaultWorkspaceResolver{}, labels: make(labels), artifacts: NewMemoryArtifactStore(), inlineBytes: 32 << 10, limits: DefaultLimits(), policy: ToolPolicy{Available: []string{"*"}, AlwaysLoaded: []string{"*"}, Default: Ask}}
+	a := &Agent{id: newID(), binding: binding, models: make(map[string]Binding), modelVersions: make(map[string]Binding), store: NewMemoryStore(), workspaceResolver: DefaultWorkspaceResolver{}, labels: make(labels), artifacts: NewMemoryArtifactStore(), inlineBytes: 32 << 10, limits: DefaultLimits(), policy: ToolPolicy{Available: []string{"*"}, AlwaysLoaded: []string{"*"}, Default: Ask}}
 	for _, option := range options {
 		if option == nil {
 			return nil, ErrConfig
@@ -170,6 +168,15 @@ func WithLabels(renderers map[string]LabelRenderer) Option {
 		return nil
 	}
 }
+func WithDefaultLabelRenderer(renderer LabelRenderer) Option {
+	return func(a *Agent) error {
+		if renderer == nil {
+			return ErrConfig
+		}
+		a.labels[""] = renderer
+		return nil
+	}
+}
 func WithOffload(store ArtifactStore, inlineBytes int) Option {
 	return func(a *Agent) error {
 		if store == nil || inlineBytes < 1 {
@@ -248,7 +255,7 @@ func (a *Agent) newSession(ctx context.Context, options ...SessionOption) (*Agen
 	if err != nil {
 		return nil, err
 	}
-	checkpoint := Checkpoint{ID: id.NewV7(), ModelID: binding.Model.ID, ModelRevision: binding.Model.Revision, CompactionMode: a.mode, Workspace: clone(a.workspace)}
+	checkpoint := Checkpoint{ID: newID(), ModelID: binding.Model.ID, ModelRevision: binding.Model.Revision, CompactionMode: a.mode, Workspace: clone(a.workspace)}
 	if config.workspace != nil {
 		checkpoint.Workspace = clone(*config.workspace)
 		checkpoint.WorkspaceOverride = true

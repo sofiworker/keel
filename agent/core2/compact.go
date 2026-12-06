@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 type CompactionMode uint8
@@ -85,7 +83,7 @@ func (c *Context) PlanCompaction(activeTurnID string) (CompactionPlan, bool) {
 	if start >= end {
 		return CompactionPlan{}, false
 	}
-	plan := CompactionPlan{ID: id.NewV7(), Generation: state.Generation, Covered: clone(state.Entries[start:end])}
+	plan := CompactionPlan{ID: newID(), Generation: state.Generation, Covered: clone(state.Entries[start:end])}
 	plan.Input = compactionInput(plan.Covered)
 	return plan, true
 }

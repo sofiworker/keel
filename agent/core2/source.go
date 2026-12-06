@@ -23,6 +23,78 @@ type SourceFunc func(context.Context, InputWriter) error
 
 func (f SourceFunc) Run(ctx context.Context, input InputWriter) error { return f(ctx, input) }
 
+// ChanSource reads InputMessage values from a channel until it is closed or ctx is cancelled.
+type ChanSource struct {
+	Ch <-chan InputMessage
+}
+
+func (s ChanSource) Run(ctx context.Context, input InputWriter) error {
+	if s.Ch == nil {
+		return ErrConfig
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case msg, ok := <-s.Ch:
+			if !ok {
+				return nil
+			}
+			if _, err := input.Enqueue(ctx, QueuedMessage{Value: msg}); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// TextChanSource reads plain user text prompts from a channel until it is closed or ctx is cancelled.
+type TextChanSource struct {
+	Ch <-chan string
+}
+
+func (s TextChanSource) Run(ctx context.Context, input InputWriter) error {
+	if s.Ch == nil {
+		return ErrConfig
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case text, ok := <-s.Ch:
+			if !ok {
+				return nil
+			}
+			if _, err := input.Enqueue(ctx, QueuedMessage{
+				Value: InputMessage{Message: Message{Role: User, Content: text}},
+			}); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// MessagesSource enqueues a fixed slice of user messages and finishes.
+func MessagesSource(messages ...Message) Source {
+	copied := append([]Message(nil), messages...)
+	return SourceFunc(func(ctx context.Context, input InputWriter) error {
+		for _, msg := range copied {
+			if _, err := input.Enqueue(ctx, QueuedMessage{Value: InputMessage{Message: msg}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// PromptsSource enqueues plain user text prompts in order and finishes.
+func PromptsSource(prompts ...string) Source {
+	msgs := make([]Message, len(prompts))
+	for i, text := range prompts {
+		msgs[i] = Message{Role: User, Content: text}
+	}
+	return MessagesSource(msgs...)
+}
+
 // FileSource reads a stream of JSON messages. It does not close the supplied reader.
 type FileSource struct{ Reader io.Reader }
 

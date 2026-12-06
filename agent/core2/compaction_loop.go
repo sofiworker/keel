@@ -3,8 +3,6 @@ package core2
 import (
 	"context"
 	"errors"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 func (r *agentLoop) startCompaction(plan CompactionPlan) error {
@@ -114,7 +112,7 @@ func (r *agentLoop) acceptNative(native *NativeCompaction) error {
 	}
 	next := clone(r.state)
 	next.Context = update.Next
-	update.Record.ID = id.NewV7()
+	update.Record.ID = newID()
 	next.Compactions = append(next.Compactions, update.Record)
 	next.Turns[len(next.Turns)-1].Status = Preparing
 	return r.commit(next, "CompactionApplied", "native", nil)

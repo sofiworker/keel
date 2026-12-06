@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 // agentInput copies producer-owned messages before handing them to the queue.
@@ -29,6 +27,13 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 		if items[i].Value.Message.Role != User || len(items[i].Value.Message.Calls) != 0 || items[i].Value.Message.ReplyTo != "" {
 			return nil, ErrInput
 		}
+		for j, part := range items[i].Value.Message.Parts {
+			normalized, err := normalizePart(part)
+			if err != nil {
+				return nil, err
+			}
+			items[i].Value.Message.Parts[j] = normalized
+		}
 		items[i].Value.Message = clone(items[i].Value.Message)
 		data, err := json.Marshal(struct {
 			Message Message
@@ -40,7 +45,7 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 		digest := sha256.Sum256(data)
 		items[i].Value.digest = hex.EncodeToString(digest[:])
 		if items[i].ID == "" {
-			items[i].ID = id.NewV7()
+			items[i].ID = newID()
 		}
 	}
 	ids := make([]string, len(items))

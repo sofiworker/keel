@@ -9,8 +9,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 type taskResult struct {
@@ -88,7 +86,7 @@ func (r *agentLoop) launch(kind string, slot chan struct{}, action func(context.
 	if kind == "model" && r.active() != nil && len(r.active().ModelCalls) > 0 {
 		callID = r.active().ModelCalls[len(r.active().ModelCalls)-1].ID
 	}
-	operation := id.NewV7()
+	operation := newID()
 	taskCtx, cancel := context.WithCancel(r.ctx)
 	r.cancel = cancel
 	r.opID = operation
@@ -241,9 +239,9 @@ func (r *agentLoop) startTurn(item QueuedMessage) error {
 	next := clone(r.state)
 	message := clone(item.Value.Message)
 	if message.ID == "" {
-		message.ID = id.NewV7()
+		message.ID = newID()
 	}
-	turn := Turn{ID: id.NewV7(), InputID: item.ID, InputDigest: item.Value.digest, ModelID: modelID, ModelRevision: binding.Model.Revision, Status: Preparing, Started: time.Now(), Workspace: clone(next.WorkspaceBinding), Messages: []Message{message}}
+	turn := Turn{ID: newID(), InputID: item.ID, InputDigest: item.Value.digest, ModelID: modelID, ModelRevision: binding.Model.Revision, Status: Preparing, Started: time.Now(), Workspace: clone(next.WorkspaceBinding), Messages: []Message{message}}
 	next.Turns = append(next.Turns, turn)
 	next.ActiveTurnID = turn.ID
 	next.Context.Version++
@@ -368,6 +366,9 @@ func (r *agentLoop) prepareTurn() {
 		contextState.Prompt = *prompt
 		for i := range contextState.Entries {
 			for j := range contextState.Entries[i].Messages {
+				if contextState.Entries[i].Messages[j].hasMediaParts() && !binding.Model.SupportsMedia {
+					return taskResult{err: ErrUnsupportedCapability}
+				}
 				msg, err := offload(ctx, contextState.Entries[i].Messages[j], agent.artifacts, agent.inlineBytes)
 				if err != nil {
 					return taskResult{err: err}
@@ -541,7 +542,7 @@ func (r *agentLoop) acceptPreparation(result taskResult) error {
 	for _, spec := range r.tools.Tools {
 		versions[spec.Definition.Name] = spec.Version
 	}
-	turn.ModelCalls = append(turn.ModelCalls, ModelCall{ID: id.NewV7(), Status: "running", Tools: r.tools.definitions(), ToolVersions: versions, Input: p.request.Input, RequestDigest: p.request.Digest})
+	turn.ModelCalls = append(turn.ModelCalls, ModelCall{ID: newID(), Status: "running", Tools: r.tools.definitions(), ToolVersions: versions, Input: p.request.Input, RequestDigest: p.request.Digest})
 	return r.commit(next, "ModelCallStarted", "", nil)
 }
 func (r *agentLoop) generate() {
@@ -591,7 +592,7 @@ func (r *agentLoop) generate() {
 func (r *agentLoop) acceptResponse(response Response) error {
 	response = clone(response)
 	if response.FinishReason != FinishCompaction && response.Message.ID == "" {
-		response.Message.ID = id.NewV7()
+		response.Message.ID = newID()
 	}
 	if err := r.validateResponse(response); err != nil {
 		return r.failCall(err)
@@ -612,7 +613,7 @@ func (r *agentLoop) acceptResponse(response Response) error {
 			return r.failCall(err)
 		}
 		next.Context = update.Next
-		update.Record.ID = id.NewV7()
+		update.Record.ID = newID()
 		next.Compactions = append(next.Compactions, update.Record)
 	}
 	if response.FinishReason == FinishCompaction {
@@ -621,7 +622,7 @@ func (r *agentLoop) acceptResponse(response Response) error {
 	}
 	message := clone(response.Message)
 	if message.ID == "" {
-		message.ID = id.NewV7()
+		message.ID = newID()
 	}
 	turn.Messages = append(turn.Messages, message)
 	if response.FinishReason == FinishStop {
@@ -635,7 +636,7 @@ func (r *agentLoop) acceptResponse(response Response) error {
 	}
 	for _, toolCall := range message.Calls {
 		spec, _ := r.tools.find(toolCall.Name)
-		turn.Executions = append(turn.Executions, ToolExecution{ID: id.NewV7(), Call: toolCall, ModelCallID: call.ID, ToolVersion: spec.Version, Status: "pending"})
+		turn.Executions = append(turn.Executions, ToolExecution{ID: newID(), Call: toolCall, ModelCallID: call.ID, ToolVersion: spec.Version, Status: "pending"})
 	}
 	turn.Status = ExecutingTools
 	return r.commit(next, "AssistantMessage", "", &message)
@@ -879,7 +880,7 @@ func (r *agentLoop) commitContext(ctx context.Context, next Checkpoint, kind, de
 		event.TurnID = next.Turns[len(next.Turns)-1].ID
 	}
 	if !r.agent.temporary {
-		commit := Commit{ExpectedRevision: r.state.Revision, OperationID: id.NewV7(), Checkpoint: clone(next), Events: []Event{event}}
+		commit := Commit{ExpectedRevision: r.state.Revision, OperationID: newID(), Checkpoint: clone(next), Events: []Event{event}}
 		revision, err := r.agent.store.Commit(ctx, next.ID, commit)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrCheckpoint, err)

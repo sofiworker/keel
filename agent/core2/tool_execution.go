@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-
-	"github.com/sofiworker/keel/agent/id"
 )
 
 func pendingExecution(turn *Turn) int {
@@ -137,7 +135,7 @@ func (r *agentLoop) acceptAuthorization(result taskResult) error {
 		current.Status = WaitingApproval
 		execution := &current.Executions[index]
 		execution.Status = "waiting_approval"
-		execution.Approval = &Approval{ID: id.NewV7(), Expires: time.Now().Add(r.agent.limits.ApprovalTimeout), PolicyRevision: r.agent.toolPolicy().Revision}
+		execution.Approval = &Approval{ID: newID(), Expires: time.Now().Add(r.agent.limits.ApprovalTimeout), PolicyRevision: r.agent.toolPolicy().Revision}
 		return r.commit(next, "ApprovalRequested", execution.Approval.ID, nil)
 	}
 	if result.decision != Allow {
@@ -250,7 +248,7 @@ func (r *agentLoop) recordToolState(next Checkpoint, index int, output Output, s
 	execution.Status = status
 	execution.Output = clone(&output)
 	turn.Status = ExecutingTools
-	message := Message{ID: id.NewV7(), Role: Tools, Content: output.Text, ReplyTo: execution.Call.ID, IsError: output.IsError}
+	message := Message{ID: newID(), Role: Tools, Content: output.Text, ReplyTo: execution.Call.ID, IsError: output.IsError}
 	turn.Messages = append(turn.Messages, message)
 	return r.commit(next, "ToolFinished", execution.ID, &message)
 }
@@ -370,7 +368,7 @@ func (r *agentLoop) approve(decision ApprovalDecision) error {
 				output := Output{Text: ErrToolDenied.Error(), IsError: true}
 				updated.Executions[ei].Status = "denied"
 				updated.Executions[ei].Output = &output
-				updated.Messages = append(updated.Messages, Message{ID: id.NewV7(), Role: Tools, Content: output.Text, ReplyTo: execution.Call.ID, IsError: true})
+				updated.Messages = append(updated.Messages, Message{ID: newID(), Role: Tools, Content: output.Text, ReplyTo: execution.Call.ID, IsError: true})
 			}
 			if err := r.commit(next, "ApprovalResolved", decision.ID, nil); err != nil {
 				return err
