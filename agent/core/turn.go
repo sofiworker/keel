@@ -40,15 +40,14 @@ func (t *Turn) Run() error {
 		// 这里应该是一个消息的分发或者switch
 		if send.IsTool() {
 			if t.v != nil {
-				exec, err := t.v.Exec("", "")
-				if err != nil {
-					return err
-				}
-
+				// exec, err := t.v.Exec("", "")
+				// if err != nil {
+				// 	return err
+				// }
 			}
 		}
 	}
-	return nil
+	// return nil
 }
 
 func (t *Turn) Push(m *Message) error {
