@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestAgentRunOwnsSessionAndContext(t *testing.T) {
@@ -12,7 +11,7 @@ func TestAgentRunOwnsSessionAndContext(t *testing.T) {
 	if agent.SessionID() != "" {
 		t.Fatal("unexpected initial session")
 	}
-	if _, err := agent.Snapshot(context.Background()); !errors.Is(err, ErrNotFound) {
+	if _, err := agent.Checkpoint(context.Background()); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	if err := agent.Run(context.Background(), sourceMessages("first"), nil); err != nil {
@@ -22,33 +21,20 @@ func TestAgentRunOwnsSessionAndContext(t *testing.T) {
 	if id == "" || agent.session == nil || agent.context == nil {
 		t.Fatal("agent has no execution state")
 	}
-	// Run retains ownership until all cooperative workers have exited.
-	deadline := time.After(time.Second)
-	for {
-		err := agent.Run(context.Background(), sourceMessages("second"), nil)
-		if !errors.Is(err, ErrSessionBusy) {
-			if err != nil {
-				t.Fatal(err)
-			}
-			break
-		}
-		select {
-		case <-deadline:
-			t.Fatal("agent did not release execution")
-		default:
-		}
+	if err := agent.Run(context.Background(), sourceMessages("second"), nil); err != nil {
+		t.Fatal(err)
 	}
-	snapshot, _ := agent.Snapshot(context.Background())
-	if agent.SessionID() != id || len(snapshot.Turns) != 2 || len(agent.context.state.Entries) != 4 {
-		t.Fatal(snapshot)
+	checkpoint, _ := agent.Checkpoint(context.Background())
+	if agent.SessionID() != id || len(checkpoint.Turns) != 2 || len(agent.context.state.Entries) != 4 {
+		t.Fatal(checkpoint)
 	}
 	restored := newTestAgent(t, agent.binding.Client, WithStore(agent.store))
 	if err := restored.RunWithSession(context.Background(), id, sourceMessages("third"), nil); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ = restored.Snapshot(context.Background())
-	if len(snapshot.Turns) != 3 || restored.SessionID() != id {
-		t.Fatal(snapshot)
+	checkpoint, _ = restored.Checkpoint(context.Background())
+	if len(checkpoint.Turns) != 3 || restored.SessionID() != id {
+		t.Fatal(checkpoint)
 	}
 }
 

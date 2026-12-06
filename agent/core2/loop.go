@@ -43,7 +43,7 @@ type turnPreparation struct {
 type agentLoop struct {
 	agent              *Agent
 	ctx                context.Context
-	state              Snapshot
+	state              Checkpoint
 	context            *Context
 	workers            sync.WaitGroup
 	results            chan taskResult
@@ -68,7 +68,7 @@ type agentLoop struct {
 	prepSlot           chan struct{}
 }
 
-func newAgentLoop(s *Agent, state Snapshot, ctx context.Context) *agentLoop {
+func newAgentLoop(s *Agent, state Checkpoint, ctx context.Context) *agentLoop {
 	c := s.context
 	c.state = clone(state.Context)
 	c.labels = s.labels
@@ -814,14 +814,17 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 		s.inputQueue = NewQueue[InputMessage](s.limits.QueueCapacity)
 	}
 	s.done = make(chan struct{})
-	state := clone(s.session.snapshot)
+	state := clone(s.session.checkpoint)
 	s.mu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
 	r := newAgentLoop(s, state, runCtx)
 	defer func() {
 		cancel()
 		s.inputQueue.Close()
-		go func() { r.workers.Wait(); s.mu.Lock(); s.running = false; s.mu.Unlock() }()
+		r.workers.Wait()
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
 	}()
 	var dispatchDone chan error
 	if dispatch != nil {
@@ -866,17 +869,17 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 	return errors.Join(err, r.deliveryErr)
 }
 
-func (r *agentLoop) commit(next Snapshot, kind, detail string, message *Message) error {
+func (r *agentLoop) commit(next Checkpoint, kind, detail string, message *Message) error {
 	return r.commitContext(r.ctx, next, kind, detail, message)
 }
-func (r *agentLoop) commitContext(ctx context.Context, next Snapshot, kind, detail string, message *Message) error {
+func (r *agentLoop) commitContext(ctx context.Context, next Checkpoint, kind, detail string, message *Message) error {
 	next.EventSeq++
 	event := Event{Seq: next.EventSeq, SessionID: next.ID, TurnID: next.ActiveTurnID, Kind: kind, Detail: detail, Status: next.Status(), Message: message}
 	if event.TurnID == "" && len(next.Turns) > 0 {
 		event.TurnID = next.Turns[len(next.Turns)-1].ID
 	}
 	if !r.agent.temporary {
-		commit := Commit{ExpectedRevision: r.state.Revision, OperationID: id.NewV7(), Snapshot: clone(next), Events: []Event{event}}
+		commit := Commit{ExpectedRevision: r.state.Revision, OperationID: id.NewV7(), Checkpoint: clone(next), Events: []Event{event}}
 		revision, err := r.agent.store.Commit(ctx, next.ID, commit)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrCheckpoint, err)
@@ -890,7 +893,7 @@ func (r *agentLoop) commitContext(ctx context.Context, next Snapshot, kind, deta
 		return fmt.Errorf("%w: apply context: %w", ErrCheckpoint, err)
 	}
 	r.agent.mu.Lock()
-	r.agent.session.snapshot = clone(next)
+	r.agent.session.checkpoint = clone(next)
 	r.agent.mu.Unlock()
 	r.publish(Notification{Event: &event})
 	return nil

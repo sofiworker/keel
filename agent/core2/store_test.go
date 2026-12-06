@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-func TestStoreCommitAndSnapshots(t *testing.T) {
+func TestStoreCommitAndCheckpoints(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
-	initial := Snapshot{ID: "s"}
+	initial := Checkpoint{ID: "s"}
 	if err := store.Create(ctx, initial); err != nil {
 		t.Fatal(err)
 	}
 	next := initial
 	next.Turns = []Turn{{ID: "t", InputID: "input", Status: Completed, Messages: []Message{{Role: User, Content: "original"}}}}
-	commit := Commit{OperationID: "operation", Snapshot: next, Events: []Event{{Kind: "TurnFinished"}}}
+	commit := Commit{OperationID: "operation", Checkpoint: next, Events: []Event{{Kind: "TurnFinished"}}}
 	revision, err := store.Commit(ctx, "s", commit)
 	if err != nil || revision != 1 {
 		t.Fatal(revision, err)
@@ -24,15 +24,15 @@ func TestStoreCommitAndSnapshots(t *testing.T) {
 	if err != nil || revision != 1 {
 		t.Fatal(revision, err)
 	}
-	commit.Snapshot.Turns[0].Messages[0].Content = "changed"
+	commit.Checkpoint.Turns[0].Messages[0].Content = "changed"
 	if _, err := store.Commit(ctx, "s", commit); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	snapshot, err := store.Load(ctx, "s")
+	checkpoint, err := store.Load(ctx, "s")
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot.Turns[0].Messages[0].Content = "mutated"
+	checkpoint.Turns[0].Messages[0].Content = "mutated"
 	again, err := store.Load(ctx, "s")
 	if err != nil || again.Turns[0].Messages[0].Content != "original" {
 		t.Fatal(again, err)
@@ -64,18 +64,18 @@ func TestCheckpointStopsExternalCall(t *testing.T) {
 func TestStoreRejectsChangedExecutionAndMultipleActiveTurns(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
-	initial := Snapshot{ID: "active", ActiveTurnID: "t", Turns: []Turn{{ID: "t", InputID: "input", Status: WaitingApproval, Executions: []ToolExecution{{ID: "e", Call: ToolCall{ID: "c", Name: "write", Arguments: `{}`}, ToolVersion: "1", Status: "waiting_approval"}}}}}
+	initial := Checkpoint{ID: "active", ActiveTurnID: "t", Turns: []Turn{{ID: "t", InputID: "input", Status: WaitingApproval, Executions: []ToolExecution{{ID: "e", Call: ToolCall{ID: "c", Name: "write", Arguments: `{}`}, ToolVersion: "1", Status: "waiting_approval"}}}}}
 	if err := store.Create(ctx, initial); err != nil {
 		t.Fatal(err)
 	}
 	next := clone(initial)
 	next.Turns[0].Executions[0].Call.Arguments = `{"different":true}`
-	if _, err := store.Commit(ctx, "active", Commit{OperationID: "change", Snapshot: next}); !errors.Is(err, ErrConflict) {
+	if _, err := store.Commit(ctx, "active", Commit{OperationID: "change", Checkpoint: next}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
 	next = clone(initial)
 	next.Turns = append(next.Turns, Turn{ID: "another", Status: Preparing})
-	if _, err := store.Commit(ctx, "active", Commit{OperationID: "multiple", Snapshot: next}); !errors.Is(err, ErrConflict) {
+	if _, err := store.Commit(ctx, "active", Commit{OperationID: "multiple", Checkpoint: next}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
 }

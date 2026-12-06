@@ -191,7 +191,7 @@ func ExampleAgent_Run() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -247,7 +247,7 @@ func ExampleAgent_Run() {
 		fmt.Println(err)
 		return
 	}
-	resumed, err := restored.Snapshot(ctx)
+	resumed, err := restored.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return

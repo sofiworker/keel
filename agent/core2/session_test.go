@@ -52,16 +52,16 @@ func TestPendingControlsAndAcknowledgement(t *testing.T) {
 	if err := session.Run(ctx, source, nil); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ := session.Snapshot(ctx)
-	if len(snapshot.Turns) != 2 || snapshot.Turns[1].Messages[0].Content != "changed" || acks.Load() != 2 {
-		t.Fatal(snapshot, acks.Load())
+	checkpoint, _ := session.Checkpoint(ctx)
+	if len(checkpoint.Turns) != 2 || checkpoint.Turns[1].Messages[0].Content != "changed" || acks.Load() != 2 {
+		t.Fatal(checkpoint, acks.Load())
 	}
 }
 
 func TestSourceDuplicateID(t *testing.T) {
 	var calls, acks atomic.Int32
 	agent := newTestAgent(t, ClientFunc(func(context.Context, Request) (Response, error) { calls.Add(1); return final("ok"), nil }))
-	snapshot := runSession(t, agent, SourceFunc(func(ctx context.Context, input InputWriter) error {
+	checkpoint := runSession(t, agent, SourceFunc(func(ctx context.Context, input InputWriter) error {
 		for range 2 {
 			if _, err := input.Enqueue(ctx, QueuedMessage{ID: "same", Value: InputMessage{Message: Message{Role: User, Content: "message"}, Ack: func(context.Context) error { acks.Add(1); return nil }}}); err != nil {
 				return err
@@ -69,8 +69,8 @@ func TestSourceDuplicateID(t *testing.T) {
 		}
 		return nil
 	}), nil)
-	if len(snapshot.Turns) != 1 || calls.Load() != 1 || acks.Load() != 2 {
-		t.Fatal(snapshot, calls.Load(), acks.Load())
+	if len(checkpoint.Turns) != 1 || calls.Load() != 1 || acks.Load() != 2 {
+		t.Fatal(checkpoint, calls.Load(), acks.Load())
 	}
 }
 
@@ -103,10 +103,10 @@ func TestDeferredToolResult(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	snapshot, _ := session.Snapshot(ctx)
-	turn := snapshot.Turns[0]
-	if snapshot.Status().Phase != SessionWaitingToolResult {
-		t.Fatal(snapshot)
+	checkpoint, _ := session.Checkpoint(ctx)
+	turn := checkpoint.Turns[0]
+	if checkpoint.Status().Phase != SessionWaitingToolResult {
+		t.Fatal(checkpoint)
 	}
 	if err := session.ReportToolResult(ctx, ToolReport{TurnID: turn.ID, CallID: turn.Executions[0].Call.ID, ExecutionID: turn.Executions[0].ID, Output: Output{Text: "external done"}}); err != nil {
 		t.Fatal(err)
@@ -132,9 +132,9 @@ func TestRunCancellationSavesInterruptedTurn(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	snapshot, err := session.Snapshot(context.Background())
-	if err != nil || snapshot.Turns[0].Status != Interrupted || snapshot.ActiveTurnID != "" {
-		t.Fatal(snapshot, err)
+	checkpoint, err := session.Checkpoint(context.Background())
+	if err != nil || checkpoint.Turns[0].Status != Interrupted || checkpoint.ActiveTurnID != "" {
+		t.Fatal(checkpoint, err)
 	}
 }
 
@@ -165,14 +165,14 @@ func (*testStream) Close() error { return nil }
 func TestStreamingDispatch(t *testing.T) {
 	agent := newTestAgent(t, testStreamClient{}, WithStreaming(true))
 	var deltas []Delta
-	snapshot := runSession(t, agent, sourceMessages("hi"), DispatchFunc(func(_ context.Context, n Notification) error {
+	checkpoint := runSession(t, agent, sourceMessages("hi"), DispatchFunc(func(_ context.Context, n Notification) error {
 		if n.Delta != nil {
 			deltas = append(deltas, *n.Delta)
 		}
 		return nil
 	}))
-	if snapshot.Turns[0].Status != Completed || len(deltas) != 2 || deltas[1].Offset != 5 || deltas[0].ModelCallID == "" {
-		t.Fatal(snapshot, deltas)
+	if checkpoint.Turns[0].Status != Completed || len(deltas) != 2 || deltas[1].Offset != 5 || deltas[0].ModelCallID == "" {
+		t.Fatal(checkpoint, deltas)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestOpenSessionRestoresApprovalWithoutReplayingTool(t *testing.T) {
 	agent := newTestAgent(t, ClientFunc(func(context.Context, Request) (Response, error) { return final("restored"), nil }), WithStore(store), WithToolProvider(set), WithToolPolicy(policy))
 	toolCall := ToolCall{ID: "tool-call", Name: "write", Arguments: `{}`}
 	prompt := SystemPrompt{Content: "saved"}
-	initial := Snapshot{ID: "saved", ModelID: "main", ModelRevision: "1", ActiveTurnID: "turn", Context: ContextState{Entries: []ContextEntry{{ID: "user", TurnID: "turn", Messages: []Message{{ID: "user", Role: User, Content: "write"}}}}}, Turns: []Turn{{ID: "turn", InputID: "input", ModelID: "main", ModelRevision: "1", Status: WaitingApproval, Prompt: &prompt, Messages: []Message{{ID: "user", Role: User, Content: "write"}, {ID: "assistant", Role: Assistant, Calls: []ToolCall{toolCall}}}, ModelCalls: []ModelCall{{ID: "model", Status: "completed"}}, Executions: []ToolExecution{{ID: "execution", Call: toolCall, ToolVersion: "1", ModelCallID: "model", Status: "waiting_approval", Approval: &Approval{ID: "approval", Expires: time.Now().Add(time.Minute), PolicyRevision: agent.toolPolicy().Revision}}}}}}
+	initial := Checkpoint{ID: "saved", ModelID: "main", ModelRevision: "1", ActiveTurnID: "turn", Context: ContextState{Entries: []ContextEntry{{ID: "user", TurnID: "turn", Messages: []Message{{ID: "user", Role: User, Content: "write"}}}}}, Turns: []Turn{{ID: "turn", InputID: "input", ModelID: "main", ModelRevision: "1", Status: WaitingApproval, Prompt: &prompt, Messages: []Message{{ID: "user", Role: User, Content: "write"}, {ID: "assistant", Role: Assistant, Calls: []ToolCall{toolCall}}}, ModelCalls: []ModelCall{{ID: "model", Status: "completed"}}, Executions: []ToolExecution{{ID: "execution", Call: toolCall, ToolVersion: "1", ModelCallID: "model", Status: "waiting_approval", Approval: &Approval{ID: "approval", Expires: time.Now().Add(time.Minute), PolicyRevision: agent.toolPolicy().Revision}}}}}}
 	if err := store.Create(context.Background(), initial); err != nil {
 		t.Fatal(err)
 	}
@@ -221,9 +221,9 @@ func TestOpenSessionRestoresApprovalWithoutReplayingTool(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ := session.Snapshot(ctx)
-	if executions.Load() != 1 || snapshot.Turns[0].Status != Completed {
-		t.Fatal(snapshot)
+	checkpoint, _ := session.Checkpoint(ctx)
+	if executions.Load() != 1 || checkpoint.Turns[0].Status != Completed {
+		t.Fatal(checkpoint)
 	}
 }
 

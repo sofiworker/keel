@@ -70,7 +70,7 @@ func ExampleWorkspaceProvider() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return

@@ -39,18 +39,18 @@ func newTestAgent(t *testing.T, client Client, options ...Option) *Agent {
 	}
 	return agent
 }
-func runSession(t *testing.T, agent *Agent, source Source, dispatch Dispatch) Snapshot {
+func runSession(t *testing.T, agent *Agent, source Source, dispatch Dispatch) Checkpoint {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := agent.Run(ctx, source, dispatch); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	checkpoint, err := agent.Checkpoint(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return snapshot
+	return checkpoint
 }
 func TestToolLoopAndPromptSnapshot(t *testing.T) {
 	var promptCalls atomic.Int32
@@ -110,9 +110,9 @@ func TestApprovalSynchronizesSessionAndTurn(t *testing.T) {
 	go func() { done <- session.Run(ctx, sourceMessages("write"), dispatch) }()
 	select {
 	case event := <-approvals:
-		snapshot, _ := session.Snapshot(ctx)
-		if snapshot.Status().Phase != SessionWaitingApproval || snapshot.Turns[0].Status != WaitingApproval || executions.Load() != 0 {
-			t.Fatal(snapshot)
+		checkpoint, _ := session.Checkpoint(ctx)
+		if checkpoint.Status().Phase != SessionWaitingApproval || checkpoint.Turns[0].Status != WaitingApproval || executions.Load() != 0 {
+			t.Fatal(checkpoint)
 		}
 		if err := session.ResolveApproval(ctx, ApprovalDecision{ID: event.Detail, Decision: Allow}); err != nil {
 			t.Fatal(err)
@@ -123,9 +123,9 @@ func TestApprovalSynchronizesSessionAndTurn(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ := session.Snapshot(ctx)
-	if snapshot.Turns[0].Status != Completed || executions.Load() != 1 {
-		t.Fatal(snapshot)
+	checkpoint, _ := session.Checkpoint(ctx)
+	if checkpoint.Turns[0].Status != Completed || executions.Load() != 1 {
+		t.Fatal(checkpoint)
 	}
 }
 func TestDynamicLoadTools(t *testing.T) {
@@ -205,9 +205,9 @@ type readFailStore struct {
 	reads atomic.Int32
 }
 
-func (s *readFailStore) Load(context.Context, string) (Snapshot, error) {
+func (s *readFailStore) Load(context.Context, string) (Checkpoint, error) {
 	s.reads.Add(1)
-	return Snapshot{}, ErrNotFound
+	return Checkpoint{}, ErrNotFound
 }
 func TestChatDoesNotLoadHistory(t *testing.T) {
 	store := &readFailStore{Store: NewMemoryStore()}

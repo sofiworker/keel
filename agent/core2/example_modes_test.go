@@ -48,7 +48,7 @@ func ExampleAgent_Run_compaction() {
 			fmt.Println(err)
 			return
 		}
-		snapshot, err := agent.Snapshot(ctx)
+		snapshot, err := agent.Checkpoint(ctx)
 		cancel()
 		if err != nil {
 			fmt.Println(err)
@@ -87,7 +87,7 @@ func ExampleAgent_Run_nativeCompaction() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -139,7 +139,7 @@ func ExampleContextCompactingClient() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -287,7 +287,7 @@ func ExampleAgent_ReportToolResult() {
 			return nil
 		}
 		if notification.Event.Kind == "ToolWaiting" {
-			snapshot, err := agent.Snapshot(ctx)
+			snapshot, err := agent.Checkpoint(ctx)
 			if err != nil {
 				return err
 			}
@@ -342,7 +342,7 @@ func ExampleAgent_Run_immediate() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return

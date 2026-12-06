@@ -229,7 +229,7 @@ func (a *Agent) initializeSession(ctx context.Context, options ...SessionOption)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.store.Create(ctx, s.session.snapshot); err != nil {
+	if err := a.store.Create(ctx, s.session.checkpoint); err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
 	return s, nil
@@ -248,59 +248,59 @@ func (a *Agent) newSession(ctx context.Context, options ...SessionOption) (*Agen
 	if err != nil {
 		return nil, err
 	}
-	snapshot := Snapshot{ID: id.NewV7(), ModelID: binding.Model.ID, ModelRevision: binding.Model.Revision, CompactionMode: a.mode, Workspace: clone(a.workspace)}
+	checkpoint := Checkpoint{ID: id.NewV7(), ModelID: binding.Model.ID, ModelRevision: binding.Model.Revision, CompactionMode: a.mode, Workspace: clone(a.workspace)}
 	if config.workspace != nil {
-		snapshot.Workspace = clone(*config.workspace)
-		snapshot.WorkspaceOverride = true
+		checkpoint.Workspace = clone(*config.workspace)
+		checkpoint.WorkspaceOverride = true
 	}
 	if a.workspaceProvider != nil && config.workspace == nil {
 		if a.sandbox == nil {
 			return nil, ErrConfig
 		}
-		snapshot.Workspace, err = a.workspaceProvider.Resolve(ctx, WorkspaceContext{AgentID: a.id, SessionID: snapshot.ID, SandboxID: a.sandbox.ID()})
+		checkpoint.Workspace, err = a.workspaceProvider.Resolve(ctx, WorkspaceContext{AgentID: a.id, SessionID: checkpoint.ID, SandboxID: a.sandbox.ID()})
 		if err != nil {
 			return nil, err
 		}
 	}
 	if a.sandbox != nil {
-		snapshot.WorkspaceBinding, err = a.workspaceResolver.Resolve(ctx, a.sandbox, snapshot.Workspace)
+		checkpoint.WorkspaceBinding, err = a.workspaceResolver.Resolve(ctx, a.sandbox, checkpoint.Workspace)
 		if err != nil {
 			return nil, err
 		}
-	} else if snapshot.Workspace.ID != "" {
+	} else if checkpoint.Workspace.ID != "" {
 		return nil, ErrConfig
 	}
-	return a.bindSession(snapshot, false), nil
+	return a.bindSession(checkpoint, false), nil
 }
 func (a *Agent) loadSession(ctx context.Context, sessionID string) (*Agent, error) {
-	snapshot, err := a.store.Load(ctx, sessionID)
+	checkpoint, err := a.store.Load(ctx, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("open session: %w", err)
 	}
-	if snapshot.ID != sessionID || validateCommit(Snapshot{}, snapshot) != nil {
+	if checkpoint.ID != sessionID || validateCommit(Checkpoint{}, checkpoint) != nil {
 		return nil, ErrConflict
 	}
-	if _, err := a.model(snapshot.ModelID, snapshot.ModelRevision); err != nil {
+	if _, err := a.model(checkpoint.ModelID, checkpoint.ModelRevision); err != nil {
 		return nil, err
 	}
-	if snapshot.WorkspaceBinding.SandboxID != "" {
-		if a.sandbox == nil || a.sandbox.ID() != snapshot.WorkspaceBinding.SandboxID {
+	if checkpoint.WorkspaceBinding.SandboxID != "" {
+		if a.sandbox == nil || a.sandbox.ID() != checkpoint.WorkspaceBinding.SandboxID {
 			return nil, ErrConfig
 		}
-		binding, err := a.workspaceResolver.Resolve(ctx, a.sandbox, snapshot.Workspace)
+		binding, err := a.workspaceResolver.Resolve(ctx, a.sandbox, checkpoint.Workspace)
 		if err != nil {
 			return nil, err
 		}
-		if snapshot.WorkspaceBinding.SandboxGeneration != "" && snapshot.WorkspaceBinding.SandboxGeneration != binding.SandboxGeneration {
+		if checkpoint.WorkspaceBinding.SandboxGeneration != "" && checkpoint.WorkspaceBinding.SandboxGeneration != binding.SandboxGeneration {
 			return nil, ErrConflict
 		}
-		snapshot.WorkspaceBinding = binding
+		checkpoint.WorkspaceBinding = binding
 	}
-	return a.bindSession(snapshot, false), nil
+	return a.bindSession(checkpoint, false), nil
 }
 
 // Chat uses temporary session state and performs no Store reads or writes.
-func (a *Agent) Chat(ctx context.Context, message Message) (Snapshot, error) {
+func (a *Agent) Chat(ctx context.Context, message Message) (Checkpoint, error) {
 	err := a.execute(ctx, SourceFunc(func(ctx context.Context, input InputWriter) error {
 		_, err := input.Enqueue(ctx, QueuedMessage{Value: InputMessage{Message: message}})
 		return err
@@ -313,19 +313,19 @@ func (a *Agent) Chat(ctx context.Context, message Message) (Snapshot, error) {
 		}
 		return err
 	})
-	result, snapshotErr := a.Snapshot(context.WithoutCancel(ctx))
+	result, checkpointErr := a.Checkpoint(context.WithoutCancel(ctx))
 	if err != nil {
 		return result, err
 	}
-	return result, snapshotErr
+	return result, checkpointErr
 }
-func (a *Agent) bindSession(snapshot Snapshot, temporary bool) *Agent {
+func (a *Agent) bindSession(checkpoint Checkpoint, temporary bool) *Agent {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.session = &Session{snapshot: clone(snapshot)}
+	a.session = &Session{checkpoint: clone(checkpoint)}
 	a.temporary = temporary
 	a.context = NewContext(a.compactor)
-	a.context.state = clone(snapshot.Context)
+	a.context.state = clone(checkpoint.Context)
 	a.context.labels = a.labels
 	return a
 }
@@ -342,25 +342,25 @@ func (s *Agent) SessionID() string {
 	if s.session == nil {
 		return ""
 	}
-	return s.session.snapshot.ID
+	return s.session.checkpoint.ID
 }
-func (s *Agent) Snapshot(ctx context.Context) (Snapshot, error) {
+func (s *Agent) Checkpoint(ctx context.Context) (Checkpoint, error) {
 	if err := ctx.Err(); err != nil {
-		return Snapshot{}, err
+		return Checkpoint{}, err
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.session == nil {
-		return Snapshot{}, ErrNotFound
+		return Checkpoint{}, ErrNotFound
 	}
-	return clone(s.session.snapshot), nil
+	return clone(s.session.checkpoint), nil
 }
 func (s *Agent) Events(ctx context.Context, after uint64, limit int) ([]Event, error) {
 	s.mu.RLock()
 	temporary := s.temporary
 	sessionID := ""
 	if s.session != nil {
-		sessionID = s.session.snapshot.ID
+		sessionID = s.session.checkpoint.ID
 	}
 	s.mu.RUnlock()
 	if temporary {

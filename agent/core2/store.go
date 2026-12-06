@@ -11,7 +11,7 @@ type SessionID = string
 type TurnID = string
 type Revision = uint64
 type EventSeq = uint64
-type Snapshot struct {
+type Checkpoint struct {
 	ID                string
 	Revision          uint64
 	EventSeq          uint64
@@ -37,15 +37,15 @@ type ModelReport struct {
 	Usage        *Usage
 	FinishReason FinishReason
 }
-type SessionRecord = Snapshot
+type SessionRecord = Checkpoint
 type Commit struct {
 	ExpectedRevision uint64
 	OperationID      string
-	Snapshot         Snapshot
+	Checkpoint       Checkpoint
 	Events           []Event
 }
 type SessionReader interface {
-	Load(context.Context, string) (Snapshot, error)
+	Load(context.Context, string) (Checkpoint, error)
 }
 type SessionWriter interface {
 	Create(context.Context, SessionRecord) error
@@ -61,7 +61,7 @@ type Store interface {
 }
 type MemoryStore struct {
 	mu         sync.Mutex
-	sessions   map[string]Snapshot
+	sessions   map[string]Checkpoint
 	events     map[string][]Event
 	operations map[string]map[string]storedOperation
 }
@@ -71,44 +71,44 @@ type storedOperation struct {
 }
 
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{sessions: make(map[string]Snapshot), events: make(map[string][]Event), operations: make(map[string]map[string]storedOperation)}
+	return &MemoryStore{sessions: make(map[string]Checkpoint), events: make(map[string][]Event), operations: make(map[string]map[string]storedOperation)}
 }
-func (s *MemoryStore) Create(ctx context.Context, snapshot SessionRecord) error {
+func (s *MemoryStore) Create(ctx context.Context, checkpoint SessionRecord) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if snapshot.ID == "" || snapshot.Revision != 0 {
+	if checkpoint.ID == "" || checkpoint.Revision != 0 {
 		return ErrInput
 	}
-	if err := validateCommit(Snapshot{}, snapshot); err != nil {
+	if err := validateCommit(Checkpoint{}, checkpoint); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.sessions[snapshot.ID]; ok {
+	if _, ok := s.sessions[checkpoint.ID]; ok {
 		return ErrConflict
 	}
-	s.sessions[snapshot.ID] = clone(snapshot)
-	s.operations[snapshot.ID] = make(map[string]storedOperation)
+	s.sessions[checkpoint.ID] = clone(checkpoint)
+	s.operations[checkpoint.ID] = make(map[string]storedOperation)
 	return nil
 }
-func (s *MemoryStore) Load(ctx context.Context, id string) (Snapshot, error) {
+func (s *MemoryStore) Load(ctx context.Context, id string) (Checkpoint, error) {
 	if err := ctx.Err(); err != nil {
-		return Snapshot{}, err
+		return Checkpoint{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snapshot, ok := s.sessions[id]
+	checkpoint, ok := s.sessions[id]
 	if !ok {
-		return Snapshot{}, ErrNotFound
+		return Checkpoint{}, ErrNotFound
 	}
-	return clone(snapshot), nil
+	return clone(checkpoint), nil
 }
 func (s *MemoryStore) Commit(ctx context.Context, id string, commit Commit) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if commit.OperationID == "" || commit.Snapshot.ID != id {
+	if commit.OperationID == "" || commit.Checkpoint.ID != id {
 		return 0, ErrInput
 	}
 	data, err := json.Marshal(commit)
@@ -131,10 +131,10 @@ func (s *MemoryStore) Commit(ctx context.Context, id string, commit Commit) (uin
 	if current.Revision != commit.ExpectedRevision {
 		return 0, ErrConflict
 	}
-	if err := validateCommit(current, commit.Snapshot); err != nil {
+	if err := validateCommit(current, commit.Checkpoint); err != nil {
 		return 0, err
 	}
-	next := clone(commit.Snapshot)
+	next := clone(commit.Checkpoint)
 	next.Revision = current.Revision + 1
 	for _, event := range commit.Events {
 		event.SessionID = id
@@ -146,7 +146,7 @@ func (s *MemoryStore) Commit(ctx context.Context, id string, commit Commit) (uin
 	s.operations[id][commit.OperationID] = storedOperation{digest: digest, revision: next.Revision}
 	return next.Revision, nil
 }
-func validateCommit(previous, next Snapshot) error {
+func validateCommit(previous, next Checkpoint) error {
 	if len(next.Turns) < len(previous.Turns) {
 		return ErrConflict
 	}

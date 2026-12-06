@@ -50,14 +50,14 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 		w.agent.mu.RLock()
 		accepted := false
 		conflict := false
-		for _, turn := range w.agent.session.snapshot.Turns {
+		for _, turn := range w.agent.session.checkpoint.Turns {
 			if turn.InputID == item.ID {
 				accepted = true
 				conflict = turn.InputDigest != "" && turn.InputDigest != item.Value.digest
 				break
 			}
 		}
-		if slices.Contains(w.agent.session.snapshot.CancelledInputs, item.ID) {
+		if slices.Contains(w.agent.session.checkpoint.CancelledInputs, item.ID) {
 			accepted = true
 		}
 		w.agent.mu.RUnlock()

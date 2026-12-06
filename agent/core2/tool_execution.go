@@ -89,7 +89,7 @@ func (r *agentLoop) nextTool() error {
 	})
 	return nil
 }
-func hasArtifact(state Snapshot, raw json.RawMessage) bool {
+func hasArtifact(state Checkpoint, raw json.RawMessage) bool {
 	var key string
 	if json.Unmarshal(raw, &key) != nil {
 		return false
@@ -172,7 +172,7 @@ func (r *agentLoop) acceptAuthorization(result taskResult) error {
 	})
 	return nil
 }
-func (a *Agent) loadTools(ctx context.Context, state Snapshot, call ToolCall) taskResult {
+func (a *Agent) loadTools(ctx context.Context, state Checkpoint, call ToolCall) taskResult {
 	var input struct {
 		Names []string `json:"names"`
 	}
@@ -244,7 +244,7 @@ func (r *agentLoop) acceptTool(result taskResult) error {
 func (r *agentLoop) recordTool(index int, output Output, status string) error {
 	return r.recordToolState(clone(r.state), index, output, status)
 }
-func (r *agentLoop) recordToolState(next Snapshot, index int, output Output, status string) error {
+func (r *agentLoop) recordToolState(next Checkpoint, index int, output Output, status string) error {
 	turn := &next.Turns[len(next.Turns)-1]
 	execution := &turn.Executions[index]
 	execution.Status = status

@@ -22,7 +22,7 @@
 
 NewAgent 接收 Binding，并要求通过 WithPrompt 显式提供 Prompt。StaticPrompt 可以直接使用字符串，PromptFunc 可适配动态实现。Agent 持有当前 Session、Context、inputQueue、模型和工具依赖，负责整个执行循环。Session 保存会话数据，审批和 Turn 状态由 Agent 的循环统一提交。
 
-调用 Agent.Run(ctx, source, dispatch) 直接开始执行。首次运行自动创建空会话，后续运行接续该 Agent 当前会话。Agent.RunWithSession(ctx, sessionID, source, dispatch) 显式按 ID 读取存储并恢复，Agent.Chat 用临时状态运行一次输入，跳过 Store 读取和写入。Agent.SessionID 获取当前会话 ID，Agent.Snapshot 和 Events 读取快照及事件。取消、改单、审批和工具回填入口也在 Agent 上。可运行的完整示例在 example_test.go。
+调用 Agent.Run(ctx, source, dispatch) 直接开始执行。首次运行自动创建空会话，后续运行接续该 Agent 当前会话。Agent.RunWithSession(ctx, sessionID, source, dispatch) 显式按 ID 读取存储并恢复，Agent.Chat 用临时状态运行一次输入，跳过 Store 读取和写入。Agent.SessionID 获取当前会话 ID，Agent.Checkpoint 和 Events 读取检查点及事件。取消、改单、审批和工具回填入口也在 Agent 上。可运行的完整示例在 example_test.go。
 
 Source.Run 获取 InputWriter，获取消息后调用 Enqueue 或 EnqueueBatch。Priority 默认 Normal，Next 在普通消息之前执行，Immediate 可以打断当前 Turn。同一批即时消息按顺序处理。ReplacePending 和 CancelPending 只操作尚未取出的消息。Source 返回后循环关闭写入并排空队列，外部审批和工具回填仍可通过 Session 入口提交。
 
@@ -54,7 +54,7 @@ Workspace 是目录和资源描述。WorkspaceProvider 动态返回配置，Work
 
 MemoryStore 支持版本比较、OperationID 去重、历史消息与已结束 Turn 的不可改写检查，以及按 Seq 回读事件。它保存在进程内，持久恢复需注入实现 Store 的后端。共享模型、工具提供者和策略回调应支持并发与 context 取消。一个持久 Session 同时由一个运行实例推进，多实例冲突由 Store 拒绝。
 
-普通模型和工具业务失败体现在 Snapshot.Turns 的状态与 Failure，Run 可以继续处理后续输入。存储失败返回 ErrCheckpoint，并停止启动后续外部操作。取消后给保存中断状态一个独立的有界期限。Dispatch 使用独立队列，投递失败与执行错误一起返回，已提交事件可用 Events 按游标回读。
+普通模型和工具业务失败体现在 Checkpoint.Turns 的状态与 Failure，Run 可以继续处理后续输入。存储失败返回 ErrCheckpoint，并停止启动后续外部操作。取消后给保存中断状态一个独立的有界期限。Dispatch 使用独立队列，投递失败与执行错误一起返回，已提交事件可用 Events 按游标回读。
 
 ## 可运行调用范本
 

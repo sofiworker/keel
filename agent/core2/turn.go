@@ -86,7 +86,7 @@ type ToolReport struct {
 func (t Turn) terminal() bool {
 	return t.Status == Completed || t.Status == Failed || t.Status == Interrupted
 }
-func (s Snapshot) Status() SessionStatus {
+func (s Checkpoint) Status() SessionStatus {
 	result := SessionStatus{Phase: Idle, ActiveTurnID: s.ActiveTurnID}
 	for _, turn := range s.Turns {
 		if turn.ID == s.ActiveTurnID {

@@ -50,7 +50,7 @@ func TestAsyncRefreshKeepsOutputCommittedDuringCompaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := Snapshot{ID: "async", ModelID: "main", ModelRevision: "1", CompactionMode: CompactionLocalAsync}
+	initial := Checkpoint{ID: "async", ModelID: "main", ModelRevision: "1", CompactionMode: CompactionLocalAsync}
 	for _, key := range []string{"a", "b", "c"} {
 		initial.Context.Entries = append(initial.Context.Entries, ContextEntry{ID: key, TurnID: "old", Messages: []Message{{Role: User, Content: strings.Repeat(key, 240)}}})
 	}
@@ -71,12 +71,12 @@ func TestAsyncRefreshKeepsOutputCommittedDuringCompaction(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ := session.Snapshot(ctx)
-	if snapshot.Turns[0].Status != Completed || calls.Load() != 2 {
-		t.Fatal(snapshot)
+	checkpoint, _ := session.Checkpoint(ctx)
+	if checkpoint.Turns[0].Status != Completed || calls.Load() != 2 {
+		t.Fatal(checkpoint)
 	}
 	found := false
-	for _, entry := range snapshot.Context.Entries {
+	for _, entry := range checkpoint.Context.Entries {
 		if entry.Summary == "short" {
 			found = true
 		}

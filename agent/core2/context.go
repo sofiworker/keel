@@ -26,9 +26,9 @@ type ContextState struct {
 	Continuation  *ContinuationState
 }
 
-func restoredEntries(snapshot Snapshot) []ContextEntry {
+func restoredEntries(checkpoint Checkpoint) []ContextEntry {
 	var entries []ContextEntry
-	for _, turn := range snapshot.Turns {
+	for _, turn := range checkpoint.Turns {
 		for _, message := range turn.Messages {
 			if message.Role == User || (message.Role == Assistant && len(message.Calls) == 0) {
 				entries = append(entries, ContextEntry{ID: message.ID, TurnID: turn.ID, Messages: []Message{clone(message)}})

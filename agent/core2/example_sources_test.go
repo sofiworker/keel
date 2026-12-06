@@ -43,7 +43,7 @@ func ExampleAgent_Run_failure() {
 	// A model failure terminates its Turn. Run can still drain further inputs.
 	// Check both the Run error and the committed Turn status.
 	fmt.Println("循环正常排空:", err == nil)
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -84,7 +84,7 @@ func ExampleTopicSource() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(context.Background())
+	snapshot, err := agent.Checkpoint(context.Background())
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -152,7 +152,7 @@ func ExampleHTTPSource() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -183,7 +183,7 @@ func ExampleAgent_CancelTurn() {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		snapshot, err := agent.Snapshot(ctx)
+		snapshot, err := agent.Checkpoint(ctx)
 		if err != nil {
 			return err
 		}
@@ -193,7 +193,7 @@ func ExampleAgent_CancelTurn() {
 		fmt.Println(err)
 		return
 	}
-	snapshot, err := agent.Snapshot(ctx)
+	snapshot, err := agent.Checkpoint(ctx)
 	if err != nil {
 		fmt.Println(err)
 		return

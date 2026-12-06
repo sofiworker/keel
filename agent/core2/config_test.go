@@ -33,9 +33,9 @@ func TestAgentConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ := session.Snapshot(context.Background())
-	if snapshot.ModelRevision != "2" {
-		t.Fatal(snapshot)
+	checkpoint, _ := session.Checkpoint(context.Background())
+	if checkpoint.ModelRevision != "2" {
+		t.Fatal(checkpoint)
 	}
 }
 func TestWorkspaceProviderAndOverride(t *testing.T) {
@@ -57,9 +57,9 @@ func TestWorkspaceProviderAndOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ := session.Snapshot(ctx)
-	if snapshot.WorkspaceBinding.WorkingDir != "/two" {
-		t.Fatal(snapshot)
+	checkpoint, _ := session.Checkpoint(ctx)
+	if checkpoint.WorkspaceBinding.WorkingDir != "/two" {
+		t.Fatal(checkpoint)
 	}
 	session, err = agent.initializeSession(ctx, WithSessionWorkspace(Workspace{ID: "override", WorkingDir: "/one"}))
 	if err != nil {
@@ -68,9 +68,9 @@ func TestWorkspaceProviderAndOverride(t *testing.T) {
 	if err := session.Run(ctx, sourceMessages("hi"), nil); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, _ = session.Snapshot(ctx)
-	if snapshot.WorkspaceBinding.WorkingDir != "/one" {
-		t.Fatal(snapshot)
+	checkpoint, _ = session.Checkpoint(ctx)
+	if checkpoint.WorkspaceBinding.WorkingDir != "/one" {
+		t.Fatal(checkpoint)
 	}
 }
 
