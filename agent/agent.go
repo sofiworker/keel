@@ -2,213 +2,418 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"slices"
-
-	agentcontext "github.com/sofiworker/keel/agent/context"
-	"github.com/sofiworker/keel/agent/message"
-	"github.com/sofiworker/keel/agent/model"
-	"github.com/sofiworker/keel/agent/session"
-	"github.com/sofiworker/keel/agent/tool"
+	"sync"
+	"time"
 )
 
-const DefaultMaxModelCalls = 8
+type Limits struct {
+	QueueCapacity     int
+	MaxModelCalls     int
+	MaxToolCalls      int
+	MaxCompactions    int
+	ToolTimeout       time.Duration
+	ApprovalTimeout   time.Duration
+	CompactionTimeout time.Duration
+}
 
-var (
-	ErrConfig          = errors.New("invalid agent configuration")
-	ErrInput           = errors.New("invalid agent input")
-	ErrModelResponse   = errors.New("invalid model response")
-	ErrModelIncomplete = errors.New("model generation did not complete")
-	ErrModelCallLimit  = errors.New("model call limit reached before a final answer")
-)
+func DefaultLimits() Limits {
+	return Limits{QueueCapacity: 64, MaxModelCalls: 8, MaxToolCalls: 32, MaxCompactions: 2, ToolTimeout: time.Minute, ApprovalTimeout: 5 * time.Minute, CompactionTimeout: time.Minute}
+}
 
-// Source reads the next user message or tool result. It returns io.EOF at the end of input.
-type Source func(context.Context) (message.Message, error)
-
-// Dispatch delivers an assistant reply or forwards its tool calls for execution.
-// Tool results return through Source.
-type Dispatch func(context.Context, message.Message) error
-
-// Agent holds reusable configuration. Run keeps the session and pending calls local.
 type Agent struct {
-	generate model.GenerateFunc
-	prompt   string
-	tools    []tool.Definition
-	allowed  map[string]struct{}
-	prepare  agentcontext.PrepareFunc
-}
+	executionMu sync.Mutex
+	session     *Session
+	context     *Context
+	inputMu     sync.Mutex
+	running     bool
+	done        chan struct{}
+	temporary   bool
+	inputQueue  *Queue[InputMessage]
+	commands    chan agentCommand
+	modelSlot   chan struct{}
+	toolSlot    chan struct{}
 
-type turn struct {
-	pending    map[string]struct{}
-	modelCalls int
+	id                string
+	mu                sync.RWMutex
+	policy            ToolPolicy
+	policyGeneration  uint64
+	hasToolPolicy     bool
+	models            map[string]Binding
+	modelVersions     map[string]Binding
+	binding           Binding
+	prompt            Prompt
+	tools             ToolProvider
+	authorizer        ToolAuthorizer
+	store             Store
+	sandbox           Sandbox
+	workspace         Workspace
+	workspaceProvider WorkspaceProvider
+	workspaceResolver WorkspaceResolver
+	mode              CompactionMode
+	compactor         Compactor
+	labels            labels
+	artifacts         ArtifactStore
+	inlineBytes       int
+	limits            Limits
+	stream            bool
 }
-
-// Option configures a new Agent.
 type Option func(*Agent) error
 
-// WithPrompt sets the instructions sent with each generation.
-func WithPrompt(prompt string) Option {
-	return func(a *Agent) error {
-		a.prompt = prompt
-		return nil
-	}
-}
-
-// WithTools sets the tools available to the model and accepted for dispatch.
-func WithTools(definitions ...tool.Definition) Option {
-	definitions = slices.Clone(definitions)
-	return func(a *Agent) error {
-		allowed := make(map[string]struct{}, len(definitions))
-		for _, definition := range definitions {
-			if definition.Name == "" {
-				return fmt.Errorf("%w: empty tool name", ErrConfig)
-			}
-			if _, exists := allowed[definition.Name]; exists {
-				return fmt.Errorf("%w: duplicate tool name %q", ErrConfig, definition.Name)
-			}
-			allowed[definition.Name] = struct{}{}
-		}
-		a.tools, a.allowed = definitions, allowed
-		return nil
-	}
-}
-
-// WithContext sets the history preparation function used before each generation.
-func WithContext(prepare agentcontext.PrepareFunc) Option {
-	return func(a *Agent) error {
-		a.prepare = prepare
-		return nil
-	}
-}
-
-// New builds an Agent around a single-generation function.
-func New(generate model.GenerateFunc, options ...Option) (*Agent, error) {
-	if generate == nil {
-		return nil, fmt.Errorf("%w: model generator is required", ErrConfig)
-	}
-	a := &Agent{generate: generate}
+func New(binding Binding, options ...Option) (*Agent, error) {
+	a := &Agent{id: newID(), binding: binding, models: make(map[string]Binding), modelVersions: make(map[string]Binding), store: NewMemoryStore(), workspaceResolver: DefaultWorkspaceResolver{}, labels: make(labels), artifacts: NewMemoryArtifactStore(), inlineBytes: 32 << 10, limits: DefaultLimits(), policy: ToolPolicy{Available: []string{"*"}, AlwaysLoaded: []string{"*"}, Default: Ask}}
 	for _, option := range options {
 		if option == nil {
-			return nil, fmt.Errorf("%w: nil option", ErrConfig)
+			return nil, ErrConfig
 		}
 		if err := option(a); err != nil {
 			return nil, err
 		}
 	}
+	if !a.hasToolPolicy && a.authorizer == nil {
+		a.policy.Default = Deny
+	}
+	if a.prompt == nil || a.store == nil || binding.Model.ID == "" || binding.Client == nil || a.mode > CompactionLocalAsync || a.limits.QueueCapacity < 1 || a.limits.MaxModelCalls < 1 || a.limits.MaxToolCalls < 1 || a.limits.MaxCompactions < 1 || a.limits.ToolTimeout <= 0 || a.limits.ApprovalTimeout <= 0 || a.limits.CompactionTimeout <= 0 {
+		return nil, ErrConfig
+	}
+	a.models[binding.Model.ID] = binding
+	a.modelVersions[binding.Model.ID+"\x00"+binding.Model.Revision] = binding
+	for _, model := range a.modelVersions {
+		if model.Client == nil || model.Model.MaxOutputTokens < 0 || model.Model.Context < 0 || model.Model.MaxInputTokens < 0 || (model.Model.Context > 0 && model.Model.MaxOutputTokens >= model.Model.Context) {
+			return nil, ErrConfig
+		}
+	}
+	if a.mode == CompactionProvider && !binding.Model.SupportsCompaction {
+		return nil, ErrUnsupportedCapability
+	}
+	a.commands = make(chan agentCommand)
+	a.inputQueue = NewQueue[InputMessage](a.limits.QueueCapacity)
+	a.modelSlot = make(chan struct{}, 1)
+	a.toolSlot = make(chan struct{}, 1)
 	return a, nil
 }
-
-// Run drives one session until input closes or a stage fails. Each user message
-// starts a turn, which can span several model calls and tool results. Run returns
-// all accepted messages, including any calls still awaiting results on error.
-func (a *Agent) Run(ctx context.Context, next Source, dispatch Dispatch) (session.Session, error) {
-	var current session.Session
-	if a.generate == nil || next == nil || dispatch == nil {
-		return current, ErrConfig
-	}
-	seen := make(map[string]struct{})
-	var active *turn
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return current, err
-		}
-		input, err := next(ctx)
-		if err != nil {
-			if active == nil {
-				if errors.Is(err, io.EOF) {
-					return current, nil
-				}
-				return current, fmt.Errorf("read input: %w", err)
+func NewAgent(binding Binding, options ...Option) (*Agent, error) { return New(binding, options...) }
+func WithPrompt(prompt Prompt) Option                             { return func(a *Agent) error { a.prompt = prompt; return nil } }
+func WithModels(bindings ...Binding) Option {
+	return func(a *Agent) error {
+		for _, binding := range bindings {
+			if binding.Model.ID == "" {
+				return ErrConfig
 			}
-			return current, fmt.Errorf("read input with %d pending tool calls: %w", len(active.pending), err)
-		}
-		switch {
-		case input.Role == message.User && input.ReplyTo == "" && len(input.Calls) == 0:
-			if active != nil {
-				return current, fmt.Errorf("%w: user input arrived before all tool results", ErrInput)
+			key := binding.Model.ID + "\x00" + binding.Model.Revision
+			if _, ok := a.modelVersions[key]; ok {
+				return ErrConflict
 			}
-			active = &turn{pending: make(map[string]struct{})}
-		case active != nil && input.Role == message.Tool && len(input.Calls) == 0:
-			if _, ok := active.pending[input.ReplyTo]; !ok {
-				return current, fmt.Errorf("%w: no pending tool call %q", ErrInput, input.ReplyTo)
-			}
-			delete(active.pending, input.ReplyTo)
-		default:
-			return current, fmt.Errorf("%w: unexpected message for role %q", ErrInput, input.Role)
+			a.models[binding.Model.ID] = binding
+			a.modelVersions[key] = binding
 		}
-		current.Append(input)
-		if len(active.pending) != 0 {
-			continue
-		}
-
-		request := model.Request{Prompt: a.prompt, Messages: current.History(), Tools: slices.Clone(a.tools)}
-		if a.prepare != nil {
-			preview := request
-			preview.Tools = slices.Clone(request.Tools)
-			request.Messages, err = a.prepare(ctx, preview)
-			if err != nil {
-				return current, fmt.Errorf("prepare model context: %w", err)
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return current, err
-		}
-		response, err := a.generate(ctx, request)
-		if err != nil {
-			return current, fmt.Errorf("generate response: %w", err)
-		}
-		active.modelCalls++
-		if err := a.acceptResponse(response, active, seen); err != nil {
-			return current, err
-		}
-		current.Append(response.Message)
-		if err := ctx.Err(); err != nil {
-			return current, err
-		}
-		if err := dispatch(ctx, response.Message); err != nil {
-			return current, fmt.Errorf("dispatch response: %w", err)
-		}
-		if response.FinishReason == model.FinishStop {
-			active = nil
-		}
+		return nil
 	}
 }
+func WithToolProvider(provider ToolProvider) Option {
+	return func(a *Agent) error { a.tools = provider; return nil }
+}
+func WithToolPolicy(policy ToolPolicy) Option {
+	return func(a *Agent) error {
+		if policy.Default > Deny {
+			return ErrConfig
+		}
+		a.policy = copyPolicy(policy)
+		a.hasToolPolicy = true
+		return nil
+	}
+}
+func WithAuthorizer(authorizer ToolAuthorizer) Option {
+	return func(a *Agent) error { a.authorizer = authorizer; return nil }
+}
+func WithStore(store Store) Option { return func(a *Agent) error { a.store = store; return nil } }
+func WithSandbox(box Sandbox) Option {
+	return func(a *Agent) error {
+		if box == nil {
+			return ErrConfig
+		}
+		a.sandbox = box
+		return nil
+	}
+}
+func WithWorkspace(workspace Workspace) Option {
+	return func(a *Agent) error { a.workspace = clone(workspace); return nil }
+}
+func WithWorkspaceProvider(provider WorkspaceProvider) Option {
+	return func(a *Agent) error { a.workspaceProvider = provider; return nil }
+}
+func WithWorkspaceResolver(resolver WorkspaceResolver) Option {
+	return func(a *Agent) error {
+		if resolver == nil {
+			return ErrConfig
+		}
+		a.workspaceResolver = resolver
+		return nil
+	}
+}
+func WithCompactionMode(mode CompactionMode) Option {
+	return func(a *Agent) error { a.mode = mode; return nil }
+}
+func WithCompactor(compactor Compactor) Option {
+	return func(a *Agent) error { a.compactor = compactor; return nil }
+}
+func WithLabels(renderers map[string]LabelRenderer) Option {
+	return func(a *Agent) error {
+		for name, renderer := range renderers {
+			if name == "" || renderer == nil {
+				return ErrConfig
+			}
+			a.labels[name] = renderer
+		}
+		return nil
+	}
+}
+func WithDefaultLabelRenderer(renderer LabelRenderer) Option {
+	return func(a *Agent) error {
+		if renderer == nil {
+			return ErrConfig
+		}
+		a.labels[""] = renderer
+		return nil
+	}
+}
+func WithOffload(store ArtifactStore, inlineBytes int) Option {
+	return func(a *Agent) error {
+		if store == nil || inlineBytes < 1 {
+			return ErrConfig
+		}
+		a.artifacts = store
+		a.inlineBytes = inlineBytes
+		return nil
+	}
+}
+func WithLimits(limits Limits) Option { return func(a *Agent) error { a.limits = limits; return nil } }
+func WithStreaming(enabled bool) Option {
+	return func(a *Agent) error { a.stream = enabled; return nil }
+}
+func (a *Agent) UpdateToolPolicy(policy ToolPolicy) error {
+	if policy.Default > Deny {
+		return ErrConfig
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.policy = copyPolicy(policy)
+	a.policyGeneration++
+	return nil
+}
+func (a *Agent) toolPolicy() ToolPolicy {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	policy := copyPolicy(a.policy)
+	policy.Revision = fmt.Sprintf("%s/%d", policy.Revision, a.policyGeneration)
+	return policy
+}
+func (a *Agent) model(name, revision string) (Binding, error) {
+	binding, ok := a.models[name]
+	if revision != "" {
+		binding, ok = a.modelVersions[name+"\x00"+revision]
+	}
+	if !ok {
+		return Binding{}, ErrModelBindingUnavailable
+	}
+	return binding, nil
+}
 
-func (a *Agent) acceptResponse(response model.Response, active *turn, seen map[string]struct{}) error {
-	output := response.Message
-	if output.Role != message.Assistant || output.ReplyTo != "" {
-		return fmt.Errorf("%w: expected an assistant message", ErrModelResponse)
+type sessionOptions struct {
+	modelID   string
+	workspace *Workspace
+}
+type SessionOption func(*sessionOptions) error
+
+func WithSessionModel(modelID string) SessionOption {
+	return func(options *sessionOptions) error { options.modelID = modelID; return nil }
+}
+func WithSessionWorkspace(workspace Workspace) SessionOption {
+	return func(options *sessionOptions) error { value := clone(workspace); options.workspace = &value; return nil }
+}
+func (a *Agent) initializeSession(ctx context.Context, options ...SessionOption) (*Agent, error) {
+	s, err := a.newSession(ctx, options...)
+	if err != nil {
+		return nil, err
 	}
-	switch response.FinishReason {
-	case model.FinishStop:
-		if len(output.Calls) == 0 {
-			return nil
-		}
-	case model.FinishTools:
-		if len(output.Calls) != 0 {
-			if active.modelCalls == DefaultMaxModelCalls {
-				return ErrModelCallLimit
-			}
-			for _, call := range output.Calls {
-				if _, ok := a.allowed[call.Name]; !ok {
-					return fmt.Errorf("%w: undeclared tool %q", ErrModelResponse, call.Name)
-				}
-				if call.ID == "" {
-					return fmt.Errorf("%w: tool call requires an ID", ErrModelResponse)
-				}
-				if _, ok := seen[call.ID]; ok {
-					return fmt.Errorf("%w: duplicate tool call %q", ErrModelResponse, call.ID)
-				}
-				seen[call.ID] = struct{}{}
-				active.pending[call.ID] = struct{}{}
-			}
-			return nil
-		}
-	case model.FinishLength, model.FinishFiltered:
-		return fmt.Errorf("%w: %s", ErrModelIncomplete, response.FinishReason)
+	if err := a.store.Create(ctx, s.session.checkpoint); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
 	}
-	return fmt.Errorf("%w: finish reason %q with %d tool calls", ErrModelResponse, response.FinishReason, len(output.Calls))
+	return s, nil
+}
+func (a *Agent) newSession(ctx context.Context, options ...SessionOption) (*Agent, error) {
+	config := sessionOptions{modelID: a.binding.Model.ID}
+	for _, option := range options {
+		if option == nil {
+			return nil, ErrConfig
+		}
+		if err := option(&config); err != nil {
+			return nil, err
+		}
+	}
+	binding, err := a.model(config.modelID, "")
+	if err != nil {
+		return nil, err
+	}
+	checkpoint := Checkpoint{ID: newID(), ModelID: binding.Model.ID, ModelRevision: binding.Model.Revision, CompactionMode: a.mode, Workspace: clone(a.workspace)}
+	if config.workspace != nil {
+		checkpoint.Workspace = clone(*config.workspace)
+		checkpoint.WorkspaceOverride = true
+	}
+	if a.workspaceProvider != nil && config.workspace == nil {
+		if a.sandbox == nil {
+			return nil, ErrConfig
+		}
+		checkpoint.Workspace, err = a.workspaceProvider.Resolve(ctx, WorkspaceContext{AgentID: a.id, SessionID: checkpoint.ID, SandboxID: a.sandbox.ID()})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if a.sandbox != nil {
+		checkpoint.WorkspaceBinding, err = a.workspaceResolver.Resolve(ctx, a.sandbox, checkpoint.Workspace)
+		if err != nil {
+			return nil, err
+		}
+	} else if checkpoint.Workspace.ID != "" {
+		return nil, ErrConfig
+	}
+	return a.bindSession(checkpoint, false), nil
+}
+func (a *Agent) loadSession(ctx context.Context, sessionID string) (*Agent, error) {
+	checkpoint, err := a.store.Load(ctx, sessionID)
+	if err != nil {
+		return nil, fmt.Errorf("open session: %w", err)
+	}
+	if checkpoint.ID != sessionID || validateCommit(Checkpoint{}, checkpoint) != nil {
+		return nil, ErrConflict
+	}
+	if _, err := a.model(checkpoint.ModelID, checkpoint.ModelRevision); err != nil {
+		return nil, err
+	}
+	if checkpoint.WorkspaceBinding.SandboxID != "" {
+		if a.sandbox == nil || a.sandbox.ID() != checkpoint.WorkspaceBinding.SandboxID {
+			return nil, ErrConfig
+		}
+		binding, err := a.workspaceResolver.Resolve(ctx, a.sandbox, checkpoint.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		if checkpoint.WorkspaceBinding.SandboxGeneration != "" && checkpoint.WorkspaceBinding.SandboxGeneration != binding.SandboxGeneration {
+			return nil, ErrConflict
+		}
+		checkpoint.WorkspaceBinding = binding
+	}
+	return a.bindSession(checkpoint, false), nil
+}
+
+// Chat uses temporary session state and performs no Store reads or writes.
+func (a *Agent) Chat(ctx context.Context, message Message) (Checkpoint, error) {
+	err := a.execute(ctx, SourceFunc(func(ctx context.Context, input InputWriter) error {
+		_, err := input.Enqueue(ctx, QueuedMessage{Value: InputMessage{Message: message}})
+		return err
+	}), nil, func() error {
+		_, err := a.newSession(ctx)
+		if err == nil {
+			a.mu.Lock()
+			a.temporary = true
+			a.mu.Unlock()
+		}
+		return err
+	})
+	result, checkpointErr := a.Checkpoint(context.WithoutCancel(ctx))
+	if err != nil {
+		return result, err
+	}
+	return result, checkpointErr
+}
+func (a *Agent) bindSession(checkpoint Checkpoint, temporary bool) *Agent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.session = &Session{checkpoint: clone(checkpoint)}
+	a.temporary = temporary
+	a.context = NewContext(a.compactor)
+	a.context.state = clone(checkpoint.Context)
+	a.context.labels = a.labels
+	return a
+}
+
+// RunWithSession explicitly restores an existing session before running the Agent.
+func (a *Agent) RunWithSession(ctx context.Context, sessionID string, source Source, dispatch Dispatch) error {
+	return a.execute(ctx, source, dispatch, func() error { _, err := a.loadSession(ctx, sessionID); return err })
+}
+
+func (s *Agent) ID() string { return s.id }
+func (s *Agent) SessionID() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.session == nil {
+		return ""
+	}
+	return s.session.checkpoint.ID
+}
+func (s *Agent) Checkpoint(ctx context.Context) (Checkpoint, error) {
+	if err := ctx.Err(); err != nil {
+		return Checkpoint{}, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.session == nil {
+		return Checkpoint{}, ErrNotFound
+	}
+	return clone(s.session.checkpoint), nil
+}
+func (s *Agent) Events(ctx context.Context, after uint64, limit int) ([]Event, error) {
+	s.mu.RLock()
+	temporary := s.temporary
+	sessionID := ""
+	if s.session != nil {
+		sessionID = s.session.checkpoint.ID
+	}
+	s.mu.RUnlock()
+	if temporary {
+		return nil, ErrUnsupportedCapability
+	}
+	if sessionID == "" {
+		return nil, ErrNotFound
+	}
+	return s.store.Events(ctx, sessionID, after, limit)
+}
+func (s *Agent) command(ctx context.Context, command agentCommand) error {
+	s.mu.RLock()
+	running, done := s.running, s.done
+	s.mu.RUnlock()
+	if !running {
+		return ErrSessionNotRunning
+	}
+	command.reply = make(chan error, 1)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return ErrSessionNotRunning
+	case s.commands <- command:
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return ErrSessionNotRunning
+	case err := <-command.reply:
+		return err
+	}
+}
+func (s *Agent) ReplacePending(ctx context.Context, messageID string, message Message) error {
+	return s.command(ctx, agentCommand{kind: "replace", id: messageID, message: clone(message)})
+}
+func (s *Agent) CancelPending(ctx context.Context, messageID string) error {
+	return s.command(ctx, agentCommand{kind: "cancel_input", id: messageID})
+}
+func (s *Agent) CancelTurn(ctx context.Context, turnID string) error {
+	return s.command(ctx, agentCommand{kind: "cancel_turn", id: turnID})
+}
+func (s *Agent) ResolveApproval(ctx context.Context, decision ApprovalDecision) error {
+	return s.command(ctx, agentCommand{kind: "approval", approval: decision})
+}
+func (s *Agent) ReportToolResult(ctx context.Context, report ToolReport) error {
+	return s.command(ctx, agentCommand{kind: "report", report: clone(report)})
 }
