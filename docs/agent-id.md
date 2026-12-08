@@ -2,11 +2,11 @@
 
 **English** | [简体中文](zh-CN/agent-id.md) | [Documentation](README.md)
 
-[Source](../agent/id/) · `github.com/sofiworker/keel/agent/id`
+[Source](../agent/id.go) · internal to `github.com/sofiworker/keel/agent`
 
-`id.NewV7()` returns canonical lowercase UUID v7 strings for sessions, turns, messages, and call records. Preserve model-supplied RequestID and ToolCallID values.
+The agent package generates canonical lowercase UUID v7 strings internally for sessions, turns, messages, and call records. Model-supplied RequestID and ToolCallID values are preserved. The former public `agent/id` subpackage (`id.NewV7()`) has been removed; the generator is no longer exported.
 
-Adapted from google/uuid v1.6.0 version7.go under the included [BSD license](../agent/id/LICENSE). The implementation exposes only string generation, uses crypto/rand, and omits random pools and parsing. It supports the repository minimum Go 1.25.12 without requiring Go 1.27's uuid package.
+Adapted from google/uuid v1.6.0 version7.go under the included [BSD license](../agent/LICENSE.uuid). The implementation is trimmed to string generation, uses crypto/rand, and omits random pools and parsing. It supports the repository minimum Go 1.25.12 without requiring Go 1.27's uuid package.
 
 Unix milliseconds, a submillisecond sequence, and a process-local mutex handle clock ties and rollback. Ordering refers to generation within the critical section, not concurrent return order, cross-process order, or monotonicity after restart. Logical sequence advancement may place timestamps slightly ahead of the wall clock. Message ordering and CAS still require sequences and versions.
 

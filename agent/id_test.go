@@ -1,4 +1,4 @@
-package id
+package agent
 
 import (
 	"encoding/hex"
@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-func TestNewV7(t *testing.T) {
+func TestNewID(t *testing.T) {
 	before := time.Now().UnixMilli()
-	value := NewV7()
+	value := newID()
 	after := time.Now().UnixMilli()
 	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' || value != strings.ToLower(value) {
 		t.Fatal(value)
@@ -31,7 +31,7 @@ func TestNewV7(t *testing.T) {
 	}
 	previous := value
 	for range 1000 {
-		next := NewV7()
+		next := newID()
 		if next <= previous {
 			t.Fatalf("non-increasing IDs: %s %s", previous, next)
 		}
@@ -39,7 +39,7 @@ func TestNewV7(t *testing.T) {
 	}
 }
 
-func TestNewV7ConcurrentUnique(t *testing.T) {
+func TestNewIDConcurrentUnique(t *testing.T) {
 	const workers, count = 16, 1000
 	ids := make(chan string, workers*count)
 	var wg sync.WaitGroup
@@ -48,7 +48,7 @@ func TestNewV7ConcurrentUnique(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range count {
-				ids <- NewV7()
+				ids <- newID()
 			}
 		}()
 	}

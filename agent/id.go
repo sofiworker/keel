@@ -1,3 +1,12 @@
+// Copyright 2023 Google Inc. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE.uuid file.
+//
+// newID and nextV7Time are adapted from google/uuid v1.6.0 version7.go,
+// trimmed to string generation with crypto/rand and a process-local
+// monotonic sequence. They do not replace model-supplied correlation IDs,
+// message sequences, or CAS versions.
+
 package agent
 
 import (
