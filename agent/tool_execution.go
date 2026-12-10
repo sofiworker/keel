@@ -130,6 +130,11 @@ func (r *agentLoop) acceptAuthorization(result taskResult) error {
 		return r.recordTool(index, Output{Text: detail, IsError: true}, "denied")
 	}
 	if result.decision == Ask {
+		if approval := turn.Executions[index].Approval; approval != nil && approval.Decision != nil {
+			// A decided Approval is immutable; a policy change since the
+			// decision invalidates it instead of asking again.
+			return r.recordTool(index, Output{Text: ErrApprovalStale.Error(), IsError: true}, "denied")
+		}
 		next := clone(r.state)
 		current := &next.Turns[len(next.Turns)-1]
 		current.Status = WaitingApproval

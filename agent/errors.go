@@ -25,4 +25,5 @@ var (
 	ErrDispatchLagged          = errors.New("dispatch queue full")
 	ErrCheckpoint              = errors.New("session checkpoint failed")
 	ErrCallLimit               = errors.New("turn call limit reached")
+	ErrApprovalStale           = errors.New("approval invalidated by tool policy change; request the operation again")
 )

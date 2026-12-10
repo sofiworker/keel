@@ -307,20 +307,38 @@ func (a *Agent) loadSession(ctx context.Context, sessionID string) (*Agent, erro
 }
 
 // Chat uses temporary session state and performs no Store reads or writes.
+// The Agent's current session, context and pending inputs are restored when
+// Chat returns, so later Run calls continue the persistent session.
 func (a *Agent) Chat(ctx context.Context, message Message) (Checkpoint, error) {
-	err := a.execute(ctx, SourceFunc(func(ctx context.Context, input InputWriter) error {
+	if !a.executionMu.TryLock() {
+		return Checkpoint{}, ErrSessionBusy
+	}
+	defer a.executionMu.Unlock()
+	a.mu.RLock()
+	savedSession, savedContext, savedTemporary, savedQueue := a.session, a.context, a.temporary, a.inputQueue
+	a.mu.RUnlock()
+	prepared := false
+	err := a.executeLocked(ctx, SourceFunc(func(ctx context.Context, input InputWriter) error {
 		_, err := input.Enqueue(ctx, QueuedMessage{Value: InputMessage{Message: message}})
 		return err
 	}), nil, func() error {
-		_, err := a.newSession(ctx)
-		if err == nil {
-			a.mu.Lock()
-			a.temporary = true
-			a.mu.Unlock()
+		if _, err := a.newSession(ctx); err != nil {
+			return err
 		}
-		return err
+		a.mu.Lock()
+		a.temporary = true
+		a.inputQueue = NewQueue[InputMessage](a.limits.QueueCapacity)
+		a.mu.Unlock()
+		prepared = true
+		return nil
 	})
+	if !prepared {
+		return Checkpoint{}, err
+	}
 	result, checkpointErr := a.Checkpoint(context.WithoutCancel(ctx))
+	a.mu.Lock()
+	a.session, a.context, a.temporary, a.inputQueue = savedSession, savedContext, savedTemporary, savedQueue
+	a.mu.Unlock()
 	if err != nil {
 		return result, err
 	}

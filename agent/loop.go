@@ -232,14 +232,14 @@ func (r *agentLoop) startTurn(item QueuedMessage) error {
 	if modelID == "" {
 		modelID = r.state.ModelID
 	}
-	binding, err := r.agent.model(modelID, "")
-	if err != nil {
-		return err
-	}
 	next := clone(r.state)
 	message := clone(item.Value.Message)
 	if message.ID == "" {
 		message.ID = newID()
+	}
+	binding, err := r.agent.model(modelID, "")
+	if err != nil {
+		return r.rejectTurn(next, item, message, modelID, err)
 	}
 	turn := Turn{ID: newID(), InputID: item.ID, InputDigest: item.Value.digest, ModelID: modelID, ModelRevision: binding.Model.Revision, Status: Preparing, Started: time.Now(), Workspace: clone(next.WorkspaceBinding), Messages: []Message{message}}
 	next.Turns = append(next.Turns, turn)
@@ -250,6 +250,17 @@ func (r *agentLoop) startTurn(item QueuedMessage) error {
 	r.compactionErr = nil
 	r.binding = binding
 	if err := r.commit(next, "TurnStarted", "", &message); err != nil {
+		return err
+	}
+	return r.ack(item.Value.Ack)
+}
+
+// rejectTurn records an input that cannot start as a failed Turn and
+// acknowledges it, so one bad input does not stop the Run.
+func (r *agentLoop) rejectTurn(next Checkpoint, item QueuedMessage, message Message, modelID string, reason error) error {
+	now := time.Now()
+	next.Turns = append(next.Turns, Turn{ID: newID(), InputID: item.ID, InputDigest: item.Value.digest, ModelID: modelID, Status: Failed, Started: now, Ended: &now, Failure: reason.Error(), Messages: []Message{message}})
+	if err := r.commit(next, "TurnFinished", reason.Error(), nil); err != nil {
 		return err
 	}
 	return r.ack(item.Value.Ack)
@@ -774,6 +785,11 @@ func (s *Agent) execute(ctx context.Context, source Source, dispatch Dispatch, p
 		return ErrSessionBusy
 	}
 	defer s.executionMu.Unlock()
+	return s.executeLocked(ctx, source, dispatch, prepare)
+}
+
+// executeLocked runs the Agent; the caller must hold executionMu.
+func (s *Agent) executeLocked(ctx context.Context, source Source, dispatch Dispatch, prepare func() error) error {
 	s.mu.RLock()
 	busy := s.running
 	s.mu.RUnlock()
@@ -811,9 +827,8 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 		}
 	}
 	s.running = true
-	if s.inputQueue.Drained() {
-		s.inputQueue = NewQueue[InputMessage](s.limits.QueueCapacity)
-	}
+	// Inputs left pending by a cancelled Run stay queued for this Run.
+	s.inputQueue.reopen()
 	s.done = make(chan struct{})
 	state := clone(s.session.checkpoint)
 	s.mu.Unlock()

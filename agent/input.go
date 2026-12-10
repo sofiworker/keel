@@ -27,6 +27,11 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 		if items[i].Value.Message.Role != User || len(items[i].Value.Message.Calls) != 0 || items[i].Value.Message.ReplyTo != "" {
 			return nil, ErrInput
 		}
+		if items[i].Value.ModelID != "" {
+			if _, err := w.agent.model(items[i].Value.ModelID, ""); err != nil {
+				return nil, err
+			}
+		}
 		for j, part := range items[i].Value.Message.Parts {
 			normalized, err := normalizePart(part)
 			if err != nil {

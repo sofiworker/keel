@@ -209,6 +209,16 @@ func (q *Queue[T]) Close() {
 		q.signal()
 	}
 }
+
+// reopen accepts new items again while keeping the items still pending.
+func (q *Queue[T]) reopen() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		q.closed = false
+		q.signal()
+	}
+}
 func (q *Queue[T]) Drained() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()

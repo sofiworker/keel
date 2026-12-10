@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `agent`：`InputWriter.Enqueue` 对未知 `ModelID` 直接返回 `ErrModelBindingUnavailable`；绕过校验进入循环的此类输入记为失败的 Turn 并 Ack，不再让 `Run` 退出并丢弃该输入。
+- `agent`：审批决定之后工具策略发生变更时，该调用以新增的 `ErrApprovalStale` 结果记为拒绝，不再改写已决定的 Approval 导致 `ErrCheckpoint` 停止会话。
+- `agent`：`Run` 被取消后队列中尚未处理的输入保留到下一次 `Run`，新的 Source 也能继续写入，不再返回 `ErrClosed`。
+- `agent`：`Chat` 结束后恢复 Agent 原有的会话、Context 与输入队列，后续 `Run` 继续写入 Store，`Events` 也不再返回 `ErrUnsupportedCapability`。
+
 ### Changed
 
 - **破坏性变更：** 移除 `github.com/sofiworker/keel/agent/id` 子包（`id.NewV7()`）。UUID v7 生成收敛为 `agent` 包内部实现（`agent/id.go`），不再导出；google/uuid 改编代码的 BSD 许可证随实现保留在 `agent/LICENSE.uuid`。依赖 `id.NewV7` 的调用方需自备 UUID v7 生成器（如 google/uuid）。

@@ -22,15 +22,15 @@
 
 NewAgent 接收 Binding，并要求通过 WithPrompt 显式提供 Prompt。StaticPrompt 可以直接使用字符串，PromptFunc 可适配动态实现。Agent 持有当前 Session、Context、inputQueue、模型和工具依赖，负责整个执行循环。Session 保存会话数据，审批和 Turn 状态由 Agent 的循环统一提交。
 
-调用 Agent.Run(ctx, source, dispatch) 直接开始执行。首次运行自动创建空会话，后续运行接续该 Agent 当前会话。Agent.RunWithSession(ctx, sessionID, source, dispatch) 显式按 ID 读取存储并恢复，Agent.Chat 用临时状态运行一次输入，跳过 Store 读取和写入。Agent.SessionID 获取当前会话 ID，Agent.Checkpoint 和 Events 读取检查点及事件。取消、改单、审批和工具回填入口也在 Agent 上。可运行的完整示例在 example_test.go。
+调用 Agent.Run(ctx, source, dispatch) 直接开始执行。首次运行自动创建空会话，后续运行接续该 Agent 当前会话。Agent.RunWithSession(ctx, sessionID, source, dispatch) 显式按 ID 读取存储并恢复，Agent.Chat 用临时状态运行一次输入，跳过 Store 读取和写入，返回后恢复 Agent 原有的会话与待处理输入。Agent.SessionID 获取当前会话 ID，Agent.Checkpoint 和 Events 读取检查点及事件。取消、改单、审批和工具回填入口也在 Agent 上。可运行的完整示例在 example_test.go。
 
-Source.Run 获取 InputWriter，获取消息后调用 Enqueue 或 EnqueueBatch。Priority 默认 Normal，Next 在普通消息之前执行，Immediate 可以打断当前 Turn。同一批即时消息按顺序处理。ReplacePending 和 CancelPending 只操作尚未取出的消息。Source 返回后循环关闭写入并排空队列，外部审批和工具回填仍可通过 Session 入口提交。
+Source.Run 获取 InputWriter，获取消息后调用 Enqueue 或 EnqueueBatch。Priority 默认 Normal，Next 在普通消息之前执行，Immediate 可以打断当前 Turn。同一批即时消息按顺序处理。InputMessage.ModelID 必须是已注册的模型，否则 Enqueue 返回 ErrModelBindingUnavailable。ReplacePending 和 CancelPending 只操作尚未取出的消息。Source 返回后循环关闭写入并排空队列，外部审批和工具回填仍可通过 Session 入口提交。Run 被取消时未处理的输入保留在队列中，下一次 Run 继续处理。
 
 文件源读取 JSON Message 流，HTTPSource 接入应用现有 server，TopicSource 接收 Subscription 接口。FileSource 使用调用方提供的 reader，reader 的阻塞读取与关闭由调用方协调。HTTP 202 表示已排队，持久化接收确认通过 InputMessage.Ack 在 TurnStarted 提交后返回。跨重启重投使用稳定的消息 ID 和持久 Store。
 
 工具提供者每次模型调用前解析，Toolset 是一个可动态 Replace 的默认目录。ToolPolicy.Available 表达 Agent 可用工具，AlwaysLoaded 表达基础工具，Session.Loaded 保存 load_tools 请求的选择。UpdateToolPolicy 更新 Agent 共享策略，自动生成内部代次。Rules 可按具体参数判定 Allow、Deny 或 Ask，拒绝优先。缺少策略及 Authorizer 时默认拒绝业务工具调用。工具需要额外业务参数校验时提供 Spec.Validate，公共 JSON 校验会拒绝重复键和过深嵌套。
 
-SDK 按同一模型响应中的调用顺序执行工具，每批全部结果回填后再生成。Output.Deferred 表示外部执行，ReportToolResult 带原 ExecutionID 和 CallID 回填。审批和结果提交可重报，冲突结果返回 ErrConflict。等待审批或外部结果有期限。已开始的工具被取消后结果可能未知，SDK 不自动重放。恢复中的未知执行等待显式回填，已有审批沿用原 ID。
+SDK 按同一模型响应中的调用顺序执行工具，每批全部结果回填后再生成。Output.Deferred 表示外部执行，ReportToolResult 带原 ExecutionID 和 CallID 回填。审批和结果提交可重报，冲突结果返回 ErrConflict。审批决定后工具策略若发生变更，该调用以 ErrApprovalStale 结果拒绝，模型需重新发起。等待审批或外部结果有期限。已开始的工具被取消后结果可能未知，SDK 不自动重放。恢复中的未知执行等待显式回填，已有审批沿用原 ID。
 
 ## Context 与压缩
 
