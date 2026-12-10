@@ -10,6 +10,11 @@
 - `agent`：审批决定之后工具策略发生变更时，该调用以新增的 `ErrApprovalStale` 结果记为拒绝，不再改写已决定的 Approval 导致 `ErrCheckpoint` 停止会话。
 - `agent`：`Run` 被取消后队列中尚未处理的输入保留到下一次 `Run`，新的 Source 也能继续写入，不再返回 `ErrClosed`。
 - `agent`：`Chat` 结束后恢复 Agent 原有的会话、Context 与输入队列，后续 `Run` 继续写入 Store，`Events` 也不再返回 `ErrUnsupportedCapability`。
+- `agent`：`read_artifact` 的参数或读取错误作为工具错误结果返回给模型，不再让整轮以 `ErrExecutionUnknown` 失败。
+- `agent`：模型不支持工具时跳过 offload 且不注入 `read_artifact`，超过 32KB 的输入不再以 `ErrUnsupportedCapability` 失败。
+- `agent`：`Enqueue` / `EnqueueBatch` 不再改写调用方 `Message.Parts`；`ReplacePending` 与入队共用校验、data URL 规范化和去重摘要。
+- `agent`：Dispatch 消费方变慢时事件（包括 `TurnFinished`）不再丢失，只丢弃超出 `Limits.QueueCapacity` 的流式增量，并以 `ErrDispatchLagged` 报告。
+- `agent`：`AuthRoundTripper` 在认证失败时关闭请求体，符合 `http.RoundTripper` 约定。
 
 ### Changed
 

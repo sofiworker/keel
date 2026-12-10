@@ -9,6 +9,38 @@ import (
 	"slices"
 )
 
+// prepareInput validates a user input and returns an independent copy with
+// normalized parts and its dedupe digest. The caller's message is not modified.
+func (a *Agent) prepareInput(value InputMessage) (InputMessage, error) {
+	message := value.Message
+	if message.Role != User || len(message.Calls) != 0 || message.ReplyTo != "" {
+		return InputMessage{}, ErrInput
+	}
+	if value.ModelID != "" {
+		if _, err := a.model(value.ModelID, ""); err != nil {
+			return InputMessage{}, err
+		}
+	}
+	value.Message = clone(message)
+	for j, part := range value.Message.Parts {
+		normalized, err := normalizePart(part)
+		if err != nil {
+			return InputMessage{}, err
+		}
+		value.Message.Parts[j] = normalized
+	}
+	data, err := json.Marshal(struct {
+		Message Message
+		ModelID string
+	}{value.Message, value.ModelID})
+	if err != nil {
+		return InputMessage{}, err
+	}
+	digest := sha256.Sum256(data)
+	value.digest = hex.EncodeToString(digest[:])
+	return value, nil
+}
+
 // agentInput copies producer-owned messages before handing them to the queue.
 type agentInput struct{ agent *Agent }
 
@@ -24,31 +56,11 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 	defer w.agent.inputMu.Unlock()
 	items = append([]QueuedMessage(nil), items...)
 	for i := range items {
-		if items[i].Value.Message.Role != User || len(items[i].Value.Message.Calls) != 0 || items[i].Value.Message.ReplyTo != "" {
-			return nil, ErrInput
-		}
-		if items[i].Value.ModelID != "" {
-			if _, err := w.agent.model(items[i].Value.ModelID, ""); err != nil {
-				return nil, err
-			}
-		}
-		for j, part := range items[i].Value.Message.Parts {
-			normalized, err := normalizePart(part)
-			if err != nil {
-				return nil, err
-			}
-			items[i].Value.Message.Parts[j] = normalized
-		}
-		items[i].Value.Message = clone(items[i].Value.Message)
-		data, err := json.Marshal(struct {
-			Message Message
-			ModelID string
-		}{items[i].Value.Message, items[i].Value.ModelID})
+		value, err := w.agent.prepareInput(items[i].Value)
 		if err != nil {
 			return nil, err
 		}
-		digest := sha256.Sum256(data)
-		items[i].Value.digest = hex.EncodeToString(digest[:])
+		items[i].Value = value
 		if items[i].ID == "" {
 			items[i].ID = newID()
 		}

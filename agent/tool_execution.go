@@ -300,13 +300,15 @@ func (r *agentLoop) completeBatch() error {
 func (r *agentLoop) control(command agentCommand) error {
 	switch command.kind {
 	case "replace":
-		if command.message.Role != User || len(command.message.Calls) > 0 || command.message.ReplyTo != "" {
-			return ErrInput
-		}
 		for _, item := range r.agent.inputQueue.Items() {
 			if item.ID == command.id {
-				item.Value.Message = clone(command.message)
-				return r.agent.inputQueue.Replace(command.id, item.Value)
+				value := item.Value
+				value.Message = command.message
+				value, err := r.agent.prepareInput(value)
+				if err != nil {
+					return err
+				}
+				return r.agent.inputQueue.Replace(command.id, value)
 			}
 		}
 		return ErrMessageNotPending

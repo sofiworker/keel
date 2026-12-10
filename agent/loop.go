@@ -49,7 +49,7 @@ type agentLoop struct {
 	sourceFinished     bool
 	sourceErr          error
 	ackPending         int
-	delivery           *Queue[Notification]
+	delivery           *notificationBuffer
 	deliveryErr        error
 	dispatch           bool
 	busy               bool
@@ -70,7 +70,7 @@ func newAgentLoop(s *Agent, state Checkpoint, ctx context.Context) *agentLoop {
 	c := s.context
 	c.state = clone(state.Context)
 	c.labels = s.labels
-	return &agentLoop{agent: s, state: state, ctx: ctx, context: c, results: make(chan taskResult, 32), sourceDone: make(chan error, 1), delivery: NewQueue[Notification](s.limits.QueueCapacity), batchImmediate: make(map[string]bool), prepSlot: make(chan struct{}, 1)}
+	return &agentLoop{agent: s, state: state, ctx: ctx, context: c, results: make(chan taskResult, 32), sourceDone: make(chan error, 1), delivery: newNotificationBuffer(s.limits.QueueCapacity), batchImmediate: make(map[string]bool), prepSlot: make(chan struct{}, 1)}
 }
 func (r *agentLoop) active() *Turn {
 	for i := range r.state.Turns {
@@ -380,6 +380,10 @@ func (r *agentLoop) prepareTurn() {
 				if contextState.Entries[i].Messages[j].hasMediaParts() && !binding.Model.SupportsMedia {
 					return taskResult{err: ErrUnsupportedCapability}
 				}
+				if !binding.Model.SupportsTools {
+					// Without read_artifact the model could not read offloaded content.
+					continue
+				}
 				msg, err := offload(ctx, contextState.Entries[i].Messages[j], agent.artifacts, agent.inlineBytes)
 				if err != nil {
 					return taskResult{err: err}
@@ -430,7 +434,8 @@ func (a *Agent) resolveTools(ctx context.Context, input ToolResolveContext, poli
 	if policy.permits(LoadTools) && len(catalog.Tools) > 0 {
 		selected = append(selected, Spec{Definition: ToolDefinition{Name: LoadTools, Description: "Load tools allowed for this agent. Their schemas appear in the next model request.", InputSchema: `{"type":"object","properties":{"names":{"type":"array","items":{"type":"string"}}},"required":["names"],"additionalProperties":false}`}, Version: "1", Run: func(context.Context, CallContext, json.RawMessage) (Output, error) { return Output{}, nil }})
 	}
-	if a.artifacts != nil && input.Artifacts {
+	// Offloaded content is only readable through a tool call.
+	if a.artifacts != nil && input.Artifacts && input.Model.SupportsTools {
 		selected = append(selected, a.artifactTool())
 	}
 	if err := validateTools(selected); err != nil {
@@ -449,11 +454,24 @@ func (a *Agent) artifactTool() Spec {
 			Limit  int64
 		}
 		if err := json.Unmarshal(args, &input); err != nil {
-			return Output{}, err
+			return artifactError(ctx, fmt.Errorf("%w: %w", ErrInput, err))
 		}
 		data, err := a.artifacts.Read(ctx, input.ID, input.Offset, input.Limit)
-		return Output{Text: string(data)}, err
+		if err != nil {
+			return artifactError(ctx, err)
+		}
+		return Output{Text: string(data)}, nil
 	}}
+}
+
+// artifactError reports a failed read to the model as a tool result so it can
+// correct its arguments. Cancellation stays a Go error because the read did
+// not complete.
+func artifactError(ctx context.Context, err error) (Output, error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return Output{}, ctxErr
+	}
+	return Output{Text: err.Error(), IsError: true}, nil
 }
 func (r *agentLoop) accept(result taskResult) error {
 	switch result.kind {
@@ -848,11 +866,11 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 		go func() {
 			var result error
 			for {
-				notification, err := r.delivery.Dequeue(ctx)
+				notification, err := r.delivery.pop(ctx)
 				if err != nil {
 					break
 				}
-				if err := dispatch.Publish(ctx, notification.Value); err != nil {
+				if err := dispatch.Publish(ctx, notification); err != nil {
 					result = errors.Join(result, err)
 				}
 			}
@@ -873,7 +891,7 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 	err := r.run()
 	close(s.done)
 	cancel()
-	r.delivery.Close()
+	r.delivery.close()
 	if dispatchDone != nil {
 		select {
 		case deliveryErr := <-dispatchDone:
@@ -918,7 +936,8 @@ func (r *agentLoop) publish(notification Notification) {
 	if !r.dispatch {
 		return
 	}
-	if err := r.delivery.TryEnqueue(QueueItem[Notification]{Value: notification}); err != nil {
-		r.deliveryErr = errors.Join(r.deliveryErr, ErrDispatchLagged)
+	// Only streaming deltas can be dropped; report the lag once per Run.
+	if !r.delivery.push(notification) && r.deliveryErr == nil {
+		r.deliveryErr = ErrDispatchLagged
 	}
 }

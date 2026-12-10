@@ -42,7 +42,7 @@ SDK 按同一模型响应中的调用顺序执行工具，每批全部结果回�
 
 原生模式由 Client 返回 NativeCompaction，或通过可选 ContextCompactingClient 调用显式端点。适配器返回序列化续接状态、确认的覆盖组和已消费消息。Context 清理已覆盖的请求正文，后续按该状态加未消费内容生成。原生窗口计量无法确认时保留 Unknown。SDK 不把压缩调用的 Usage 当作新窗口基准。模型适配器负责实现协议规定的有效输入计量和续接。
 
-工具输出和超长输入文本自动写入 ArtifactStore，Context 保存引用和预览并通过 label 渲染。read_artifact 只允许读取本 Session 的可见引用。WithLabels 可覆盖单个语义名称，其他使用默认 Renderer。原始会话事实保留在 Store，Context 中的模型投影独立更新。
+工具输出和超长输入文本自动写入 ArtifactStore，Context 保存引用和预览并通过 label 渲染。read_artifact 只允许读取本 Session 的可见引用，参数或读取错误作为工具错误结果返回给模型，不结束本轮。模型不支持工具时不做 offload，内容原样发送。WithLabels 可覆盖单个语义名称，其他使用默认 Renderer。原始会话事实保留在 Store，Context 中的模型投影独立更新。
 
 ## Sandbox 和 Workspace
 
@@ -54,7 +54,7 @@ Workspace 是目录和资源描述。WorkspaceProvider 动态返回配置，Work
 
 MemoryStore 支持版本比较、OperationID 去重、历史消息与已结束 Turn 的不可改写检查，以及按 Seq 回读事件。它保存在进程内，持久恢复需注入实现 Store 的后端。共享模型、工具提供者和策略回调应支持并发与 context 取消。一个持久 Session 同时由一个运行实例推进，多实例冲突由 Store 拒绝。
 
-普通模型和工具业务失败体现在 Checkpoint.Turns 的状态与 Failure，Run 可以继续处理后续输入。存储失败返回 ErrCheckpoint，并停止启动后续外部操作。取消后给保存中断状态一个独立的有界期限。Dispatch 使用独立队列，投递失败与执行错误一起返回，已提交事件可用 Events 按游标回读。
+普通模型和工具业务失败体现在 Checkpoint.Turns 的状态与 Failure，Run 可以继续处理后续输入。存储失败返回 ErrCheckpoint，并停止启动后续外部操作。取消后给保存中断状态一个独立的有界期限。Dispatch 使用独立缓冲，不阻塞执行循环：事件全部保留并按序投递，流式增量最多缓冲 Limits.QueueCapacity 条，消费方落后时丢弃增量并让 Run 返回 ErrDispatchLagged。投递失败与执行错误一起返回，已提交事件可用 Events 按游标回读。
 
 ## 可运行调用范本
 

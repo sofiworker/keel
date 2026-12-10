@@ -249,6 +249,10 @@ func (t *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	cloned := req.Clone(req.Context())
 	if err := t.auth.Authenticate(cloned.Context(), cloned); err != nil {
+		// RoundTripper must close the request body, including on errors.
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
 		return nil, err
 	}
 	return t.base.RoundTrip(cloned)

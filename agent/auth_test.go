@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,5 +146,29 @@ func TestCachedTokenAuthAndRoundTripper(t *testing.T) {
 	_ = resp.Body.Close()
 	if issued.Load() != 3 || seenAuth != "Bearer tok-3" {
 		t.Fatalf("expected invalidated token refresh, issued=%d seen=%q", issued.Load(), seenAuth)
+	}
+}
+
+type closeTracker struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeTracker) Close() error { c.closed = true; return nil }
+
+func TestAuthRoundTripperClosesBodyOnAuthError(t *testing.T) {
+	authErr := errors.New("no token")
+	base := http.RoundTripper(nil)
+	transport := AuthRoundTripper(base, AuthenticatorFunc(func(context.Context, *http.Request) error { return authErr }))
+	body := &closeTracker{Reader: strings.NewReader("payload")}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://example.invalid", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := transport.RoundTrip(req); !errors.Is(err, authErr) {
+		t.Fatalf("RoundTrip error = %v, want %v", err, authErr)
+	}
+	if !body.closed {
+		t.Fatal("request body not closed after auth error")
 	}
 }
