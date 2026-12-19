@@ -4,58 +4,47 @@
 
 [源码](../../net/) · `github.com/sofiworker/keel/net`
 
-Keel 的网络底座模块：事件驱动服务器（reactor）、报文解码（layers）、
-抓包与转发等。**非 panjf2000/gnet 的 fork。**
+网络相关代码集中在 `net/` 下。按需导入具体包，路径前缀为 `github.com/sofiworker/keel/`。
+例如，Keel HTTP 服务端的完整路径是 `github.com/sofiworker/keel/net/http`，
+标准库 HTTP 包的导入路径是 `net/http`。升级旧代码时见[导入路径对照表](migration.md#网络包导入路径)。
 
-> ⚠️ 重构进行中（pre-v1.0.0）：gnet 正按
-> [架构](architecture.md)
-> 重组为五域分层底座。**M1 已落地**（见下），现有子包 API 不承诺向后兼容，
-> 破坏性变更会在此标注。
+## 包目录
 
-## 结构
+| 相对路径 | 用途 |
+| --- | --- |
+| [`net`](../../net/) | TCP reactor、协议识别和兼容标准库的监听器，包名为 `gnet` |
+| [`net/poller`](poller.md) | 就绪与完成引擎、环形缓冲和时间轮 |
+| [`net/http`](http.md) | HTTP 服务端、路由和中间件，包名为 `ghttp` |
+| [`net/http/client`](http-client.md) | HTTP 请求、重试和流式响应 |
+| [`net/http/wire`](http-wire.md) | 两端共用的解码、媒体类型、SSE 和状态码 |
+| [`net/http/adapters/gotel`](http-telemetry.md) | HTTP 追踪和指标中间件 |
+| [`net/resolver`](dns.md) | DNS 解析器和 resolv.conf 配置解析 |
+| [`net/stream/actor`](../../net/stream/actor/) | 每条连接由一个 Worker 持有，通过邮箱串行处理消息 |
+| [`net/stream/codec`](../../net/stream/codec/) | 长度字段、分隔符、按行、定长和 HTTP 分帧器 |
+| [`net/stream/mux`](../../net/stream/mux/) | 兼容 yamux 的多路复用、逐流窗口、FIN 半关闭和 Ping 保活 |
+| [`net/gateway`](../../net/gateway/) | TCP/UDP 端口转发、规则路由和协议钩子 |
+| [`net/gateway/forward`](../../net/gateway/forward/) | 独立的 TCP 和 UDP 转发桥、半关闭和 splice |
+| [`net/capture`](../../net/capture/) | 实时抓包、经典 BPF 过滤和文件记录 |
+| [`net/capture/rawcap`](../../net/capture/rawcap/) | 通过 AF_PACKET、BSD BPF 或 Npcap 抓取原始报文 |
+| [`net/capture/pcap`](../../net/capture/pcap/) | 自动识别、读写和过滤 pcap 与 pcapng 文件 |
+| [`net/packet`](../../net/packet/) | 统一报文表示、解析缓存以及网络层和传输层访问 |
+| [`net/packet/layers`](../../net/packet/layers/) | 以太网、ARP、IPv4/IPv6、TCP、UDP、ICMP、DNS 编解码和校验和 |
+| [`net/packet/craft`](../../net/packet/craft/) | 报文构造，通过设备或 `net.Conn` 注入 |
+| [`net/packet/sniff`](../../net/packet/sniff/) | 五元组流跟踪、TCP 重组和分析 |
+| [`net/packet/replay`](../../net/packet/replay/) | 按时间戳、包速率或倍速回放，支持循环和 IP/MAC 重写 |
+| [`net/netinfo`](../../net/netinfo/) | 主机网卡汇总、连接表和流量统计 |
+| [`net/netinfo/addr`](../../net/netinfo/addr/) | 查询、添加和删除网卡地址 |
+| [`net/netinfo/link`](../../net/netinfo/link/) | 网卡和链路状态 |
+| [`net/netinfo/ethtool`](../../net/netinfo/ethtool/) | 驱动、速率和链路协商信息 |
+| [`net/netinfo/route`](../../net/netinfo/route/) | 查询、添加和删除主机路由 |
 
-```
-poller（基础契约层·运行时原语组）
-  事件引擎（epoll/kqueue 抽象 + io_uring completion 引擎）+ 时间轮 + 环形缓冲
-  └ 被 gnet 与（未来）ghttp 共用
-
-gnet（能力层）
-  ├─ (根包)  reactor 服务器：Server/Conn/EventHandler + 协议识别   ← M1 ✓
-  ├─ mux / codec / forward        数据面扩展                          ← M2 ✓
-  ├─ layers / packet / capture / netinfo  观测面                     ← M3 ✓
-  ├─ craft / replay / sniff       主动面                              ← M3 ✓（replay 待 M4）
-  └─ gateway / actor              拼装与编排                          ← M4/M5 ✓
-```
-
-## 子包一览
-
-| 子包 | 功能 | 平台 | 状态 |
-|------|------|----------|------|
-| `gnet`（根） | reactor 服务器（EventHandler/Conn/协议识别）+ **`Listen`：标准库兼容的引擎 Listener/Conn**（http/ghttp/grpc 经 `Serve(ln)` 零改动接入） | linux / bsd（Windows 见 M5） | **M1 ✓ / 垫底组件 ✓** |
-| `mux` | 链路复用：单连接多流、yamux 兼容帧、逐流窗口流控、FIN 半关闭、Ping keepalive | 跨平台 | **M2 ✓** |
-| `codec` | 流式分帧：LengthField/Delimiter/Line/FixedLength/HTTP 五种分帧器 | 跨平台 | **M2 ✓** |
-| `addr` | 网卡地址增删查 | linux / windows / unsupported | 现状 |
-| `capture` | 实时捕获输出 pcap/pcapng + **BPF 表达式编译器**（与 tcpdump -dd 逐字节一致） | linux | **M3 ✓** |
-| `ethtool` | 网卡驱动/速度/协商信息 | linux / windows / unsupported | 现状 |
-| `forward` | TCP（协议感知）/ UDP 转发桥、FIN 半关闭、splice 内核转发 | 跨平台 | **M2 ✓** |
-| `layers` | 以太网/IPv4/IPv6/TCP/UDP/ICMP/ARP/DNS 解码与**编码**（构造报文、自动校验和） | 跨平台 | **M3 ✓** |
-| `link` | 网卡链路信息（含 ethtool 聚合） | linux / windows / unsupported | 现状 |
-| `netinfo` | 网卡视图汇总 + **连接表/网卡统计/协议计数**（/proc 数据源） | linux / 依赖底层子包 | **M4 ✓** |
-| `packet` | 包统一适配 + layers 解析缓存（Parse/NetworkLayer/TransportLayer） | 跨平台 | **M3 ✓** |
-| `pcap` | 统一的抓包文件读写、格式自动识别、BPF 过滤拷贝（pcap / pcapng） | 跨平台 | 现状 |
-| `rawcap` | 实时抓包：Linux AF_PACKET / **macOS·BSD /dev/bpf** / **Windows npcap 动态加载** | linux ✓ / bsd 交叉编译验证 / windows 打开失败路径已实测，实时抓包未实测 | **M5 ✓** |
-| `route` | 路由表增删查 | linux / windows / unsupported | 现状 |
-| `craft` | 报文构造与注入：layers 组合 + AF_PACKET/conn 双后端 | linux / 跨平台 | **M3 ✓** |
-| `sniff` | 嗅探管线：Source→FlowTracker（五元组）→Reassembler（TCP 重组）→Analyzer | 跨平台 | **M3 ✓** |
-| `replay` | 流量回放：时间戳/pps/倍速 pacing、IP+MAC 重写（增量校验和）、循环回放 | 跨平台 | **M4 ✓** |
-| `gateway` | L4 网关：规则路由 + TCP/UDP 端口转发 + 协议感知钩子 | 跨平台 | **M4 ✓** |
-| `actor` | actor 编排：Worker 独占连接 + 邮箱串行处理（zhenyi zactor 模型） | 跨平台 | **M5 ✓** |
+`net/stream/` 是分组目录，使用时导入其中的具体子包。操作系统后端、权限和集成测试见[平台支持](platform-support.md)。
 
 Windows 下 `rawcap.OpenLive` 打开失败时返回包含接口名和 Npcap 诊断信息的错误。
 
 ## 抓包文件统一入口
 
-所有抓包文件格式都封装在 `github.com/sofiworker/keel/net/pcap` 内。
+所有抓包文件格式都封装在 `github.com/sofiworker/keel/net/capture/pcap` 内。
 `NewReader(io.Reader)` 根据文件头自动识别 classic pcap（微秒/纳秒、大小端）和
 pcapng，不要求输入支持 seek；两种格式都返回同一个 `Packet` 类型。
 `NewWriter` 默认输出 classic pcap，通过 `WithFormat(pcap.FormatPCAPNG)` 选择 pcapng。
@@ -95,7 +84,7 @@ Reader 不关闭输入；Writer 的 `Close` 会刷新缓冲并关闭底层 `io.C
 后续增加格式时，其编解码实现和格式分派也放在该包内，上层共用读写和报文接口。
 
 **迁移说明（破坏性变更）：** 原 `gnet/pcapng` 包已移除。将导入路径改为
-`github.com/sofiworker/keel/net/pcap`，`NewReader` 现在返回 `(*Reader, error)`；创建 pcapng Writer 时增加
+`github.com/sofiworker/keel/net/capture/pcap`，`NewReader` 现在返回 `(*Reader, error)`；创建 pcapng Writer 时增加
 `WithFormat(FormatPCAPNG)`，将 `WritePacket(id, data, ts, opts...)` 改为
 `WritePacket(&pcap.Packet{InterfaceID: id, Data: data, Timestamp: ts, Options: opts})`。
 原 pcapng 的块、错误、Section 和接口配置名称保持不变，统一使用 `pcap` 前缀。
@@ -145,20 +134,22 @@ func main() {
 ## 引擎切换
 
 ```go
-// 自定义引擎（io_uring 落地后经此注入）
+// 指定就绪引擎。
 s := gnet.New(h, gnet.WithEngine(eng))
 
-// busy-poll 模式：空闲让出 CPU 换取最低唤醒延迟
-// （虚拟化等内核线程唤醒昂贵的环境推荐；真实硬件默认阻塞模式即可）
-s := gnet.New(h, gnet.WithPollInterval(0))
+// 使用内置 epoll 或 kqueue 的服务器可选择忙轮询。
+busy := gnet.New(h, gnet.WithPollInterval(0))
 ```
 
 
-## 标准库垫底（Listen）
+## 通过 Listen 提供 HTTP 服务
+
+`gnet.Listen` 返回标准库的 `net.Listener`，可以交给 `http.Server.Serve` 或 Keel 的
+`ghttp.Server.ServeContext`。需要指定事件引擎时，将 `gnet.WithEngine(engine)` 传给 `gnet.Listen`。
+[HTTP 往返测试](../../net/http_test.go)演示了如何在本机回环上组合 `net/poller`、Keel 服务端与客户端。
 
 ```go
-// 引擎驱动的标准库兼容 Listener：accept/读写走 epoll 引擎，
-// 任何标准库 server 零改动接入（ghttp 同理经 Serve(ln)）。
+// 通过平台 reactor 提供标准库兼容的 net.Listener。
 ln, err := gnet.Listen(":8080")
 if err != nil {
     log.Fatal(err)
@@ -178,5 +169,5 @@ _ = httpSrv.Serve(ln) // net/http 直接消费
 ## 使用示例（layers）
 
 ```go
-import "github.com/sofiworker/keel/net/layers"
+import "github.com/sofiworker/keel/net/packet/layers"
 ```

@@ -38,6 +38,6 @@ The root module and the native `prometheus` adapter require Go 1.25.12+. The `ot
 
 Breaking changes: Meter creation methods now return errors, Meter adds UpDownCounter, and untyped options become typed function options. HTTP `Metrics` now returns `(ghttp.Middleware, error)`; handle registration errors before serving.
 
-Root `go test ./...` excludes nested modules. Run `go test ./otel ./http/adapters/gotel` and `make check-adapters`, or run `go mod tidy`, `go vet ./...`, `go test ./...` in each of the four adapter directories. CI checks them separately. OTLP tests decode actual requests at local HTTP/gRPC receivers; Prometheus tests scrape the handler, without external backend services. No global go.work is required.
+Root `go test ./...` excludes nested modules. Run `go test ./otel ./net/http/adapters/gotel` and `make check-adapters`, or run `go mod tidy`, `go vet ./...`, `go test ./...` in each of the four adapter directories. CI checks them separately. OTLP tests decode actual requests at local HTTP/gRPC receivers; Prometheus tests scrape the handler, without external backend services. No global go.work is required.
 
 The adapters currently use v0.0.0 and local replace directives and are not remotely installable yet. Publish and pin actual versions in dependency order: root, base otel adapter, then otlp/otelprometheus; native prometheus only depends on root. Tag each module with `otel/adapters/<module>/vX.Y.Z`. Consumers do not inherit replace directives.

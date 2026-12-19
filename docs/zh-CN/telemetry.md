@@ -65,7 +65,7 @@ requests.Increment(ctx, gotel.KV("method", "GET"), gotel.KV("route", "/users/:id
 根目录 `go test ./...` 不进入嵌套 module。分别检查：
 
 ```sh
-go test ./otel ./http/adapters/gotel
+go test ./otel ./net/http/adapters/gotel
 make check-adapters
 ```
 

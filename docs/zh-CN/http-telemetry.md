@@ -2,7 +2,7 @@
 
 [English](../http-telemetry.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../http/adapters/gotel/) · `github.com/sofiworker/keel/http/adapters/gotel`
+[源码](../../net/http/adapters/gotel/) · `github.com/sofiworker/keel/net/http/adapters/gotel`
 
 把 `gotel` 的 `Tracer` / `Meter` 抽象适配为 `ghttp` 中间件。能力层之间不直接互相依赖，拼接放在本适配层。
 
@@ -10,8 +10,8 @@
 
 ```go
 import (
-    "github.com/sofiworker/keel/http"
-    ghttpotel "github.com/sofiworker/keel/http/adapters/gotel"
+    "github.com/sofiworker/keel/net/http"
+    ghttpotel "github.com/sofiworker/keel/net/http/adapters/gotel"
 )
 
 s := ghttp.NewServer()

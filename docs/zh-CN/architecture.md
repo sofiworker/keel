@@ -11,17 +11,22 @@ Keel 由一个根 Go module 和 4 个独立的遥测后端 module 组成。
 | --- | --- | --- |
 | 工具 | 缓存契约、错误、配置、日志、重试、加解密与压缩 | [包目录](README.md#包使用指南) |
 | 网络运行时 | Readiness/completion 契约、环形缓冲与时间轮 | [Poller](poller.md) |
-| 网络能力 | Reactor、抓包、解码、分帧、多路复用与转发 | [网络](networking.md) |
+| 网络能力 | Reactor、DNS、抓包、解码、分帧、多路复用与转发 | [网络](networking.md)、[DNS](dns.md) |
 | HTTP | 服务端与客户端策略、共享协议原语 | [服务端](http.md)、[客户端](http-client.md)、[线格式](http-wire.md) |
 | 遥测契约 | Tracer、Meter、指标与生命周期接口 | [可观测性](telemetry.md) |
 | 适配器 | HTTP 遥测与厂商 SDK 集成 | [HTTP 遥测](http-telemetry.md)、[OTel](otel-adapter.md) |
 | Agent 执行 | 模型、工具、会话、上下文与 Sandbox | [Agent SDK](agent.md) |
 
-## HTTP 与遥测
+## 网络与 HTTP
+
+下图中的路径相对于 `github.com/sofiworker/keel/`。根包 `net` 实现 TCP reactor，
+它的监听器满足标准库 `net.Listener` 接口，可直接传给 HTTP 服务端的 `Serve` 方法。
+Poller、HTTP 和 DNS 均可独立导入。
 
 ```text
-http server ──→ http/wire ←── http/client
-http/adapters/gotel ──→ http + otel core
+net/stream/actor ──→ net ──→ net/poller
+net/http ──→ net/http/wire ←── net/http/client
+net/http/adapters/gotel ──→ net/http + net/http/wire + otel
 otel/adapters/* ──→ otel core + vendor SDK
 ```
 

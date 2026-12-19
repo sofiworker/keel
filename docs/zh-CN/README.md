@@ -24,12 +24,12 @@
 | [`config`](configuration.md) | 文件、环境变量与远程配置 |
 | [`crypt`](crypt.md) | 加解密与签名 |
 | [`gerr`](errors.md) | 错误树、类别与错误码 |
-| [`http`](http.md) | 路由、绑定、中间件与 OpenAPI |
 | [`log`](logging.md) | 结构化日志与轮转 |
 | [`net`](networking.md) | Reactor、抓包、报文与转发 |
+| [`net/http`](http.md) | 路由、绑定、中间件与 OpenAPI |
+| [`net/poller`](poller.md) | 事件引擎、环形缓冲与时间轮 |
+| [`net/resolver`](dns.md) | DNS 配置与解析器 |
 | [`otel`](telemetry.md) | 通用 Tracer/Meter 契约 |
-| [`poller`](poller.md) | 事件引擎、环形缓冲与时间轮 |
-| [`resolver`](dns.md) | DNS 配置与解析器 |
 | [`retry`](retry.md) | 退避、抖动与取消 |
 | [`rx`](reflection.md) | 反射工具 |
 | [`sd`](discovery.md) | 发现、注册与负载均衡 |

@@ -2,11 +2,11 @@
 
 **English** | [简体中文](zh-CN/http.md) | [Documentation](README.md)
 
-[Source](../http/) · `github.com/sofiworker/keel/http`
+[Source](../net/http/) · `github.com/sofiworker/keel/net/http`
 
 The currently declared package is `ghttp`. It provides routing, typed request binding,
 middleware and OpenAPI support on top of the standard library's `net/http`.
-Start with the complete [handler example](usage.md#http-handler).
+See the [handler example](usage.md#http-handler) and the [reactor listener example](networking.md#serving-http-with-listen).
 
 ## Parameter access
 
@@ -72,7 +72,7 @@ route := ghttp.WS("/ws", websocketHandler,
 
 Keel does not implement the WebSocket protocol or provide an upgrade wrapper.
 The former WebSocket wrapper package was removed; choose a protocol library in your application.
-Route behavior is covered by [WebSocket tests](../http/websocket_test.go).
+Route behavior is covered by [WebSocket tests](../net/http/websocket_test.go).
 
 WS registers a GET route with Server, Group and route middleware plus the normal error chain.
 `WithInput`/`WithOutput` do not apply. Route metadata is `RouteWebSocket`;

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net/layers"
-	"github.com/sofiworker/keel/net/pcap"
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/pcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
+	"github.com/sofiworker/keel/net/packet/layers"
 )
 
 // requireRoot 跳过无 CAP_NET_RAW 的环境。

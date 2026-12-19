@@ -2,14 +2,14 @@
 
 [English](../dns.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../resolver/) · `github.com/sofiworker/keel/resolver`
+[源码](../../net/resolver/) · `github.com/sofiworker/keel/net/resolver`
 
 DNS 解析器配置解析与工具。
 
 ## 用法
 
 ```go
-import "github.com/sofiworker/keel/resolver"
+import "github.com/sofiworker/keel/net/resolver"
 
 conf, _ := resolver.ParseResolveFile("/etc/resolv.conf")
 ```

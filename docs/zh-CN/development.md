@@ -34,8 +34,9 @@
 agent/                     模型/工具执行、会话、上下文与 Sandbox
 cache/, config/, log/       应用工具
 compress/, crypt/, gerr/     数据与错误工具
-http/                       服务端、客户端、wire 与 HTTP 遥测
-net/, poller/, resolver/     网络能力与运行时原语
+net/                        TCP reactor、连接流、网关、抓包、报文与主机网络
+net/poller/, net/resolver/   事件引擎、缓冲区、时间轮与 DNS
+net/http/                   服务端、客户端、wire 与 HTTP 遥测
 otel/                       厂商无关的遥测契约
 otel/adapters/*/            4 个独立后端 module
 retry/, rx/, sd/, sql/       重试、反射、服务发现与 SQL

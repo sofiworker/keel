@@ -4,59 +4,48 @@
 
 [Source](../net/) · `github.com/sofiworker/keel/net`
 
-The Keel networking foundation module: event-driven server (reactor), packet
-decoding (layers), capture and forwarding. **Not a fork of panjf2000/gnet.**
+Import individual packages under `github.com/sofiworker/keel/`. For example,
+`github.com/sofiworker/keel/net/http` provides the Keel HTTP server and `net/http`
+refers to the Go standard library. For upgrades, see the [import mapping](migration.md#network-imports).
 
-> ⚠️ Under reorganization (pre-v1.0.0): gnet is being restructured into the
-> five-domain foundation described in
-> [Architecture](architecture.md).
-> **M1 is landed** (see below); existing subpackage APIs carry no backward
-> compatibility promise and breaking changes will be noted here.
+## Package map
 
-## Structure
+| Relative path | Purpose |
+| --- | --- |
+| [`net`](../net/) | TCP reactor, protocol detection and a standard-library-compatible listener (package `gnet`) |
+| [`net/poller`](poller.md) | Readiness and completion engines, ring buffer and timing wheel |
+| [`net/http`](http.md) | HTTP server, routing and middleware (package `ghttp`) |
+| [`net/http/client`](http-client.md) | HTTP requests, retries and streaming responses |
+| [`net/http/wire`](http-wire.md) | Shared decoding, media types, SSE and status codes |
+| [`net/http/adapters/gotel`](http-telemetry.md) | HTTP tracing and metrics middleware |
+| [`net/resolver`](dns.md) | DNS resolvers and resolv.conf parsing |
+| [`net/stream/actor`](../net/stream/actor/) | One worker per connection with a serial mailbox |
+| [`net/stream/codec`](../net/stream/codec/) | Length-field, delimiter, line, fixed-length and HTTP framers |
+| [`net/stream/mux`](../net/stream/mux/) | Yamux-compatible streams, per-stream flow control, FIN and ping |
+| [`net/gateway`](../net/gateway/) | Rule-based TCP/UDP port forwarding with protocol hooks |
+| [`net/gateway/forward`](../net/gateway/forward/) | Standalone TCP and UDP bridges, half-close and splice |
+| [`net/capture`](../net/capture/) | Live capture with classic BPF filtering and recording |
+| [`net/capture/rawcap`](../net/capture/rawcap/) | Live capture through AF_PACKET, BSD BPF or Npcap |
+| [`net/capture/pcap`](../net/capture/pcap/) | Classic pcap and pcapng file detection, reading, writing and filtering |
+| [`net/packet`](../net/packet/) | Packet adapters and cached network and transport layers |
+| [`net/packet/layers`](../net/packet/layers/) | Ethernet, ARP, IPv4/IPv6, TCP, UDP, ICMP and DNS codecs with checksums |
+| [`net/packet/craft`](../net/packet/craft/) | Packet construction and injection through a device or `net.Conn` |
+| [`net/packet/sniff`](../net/packet/sniff/) | Five-tuple flow tracking, TCP reassembly and analysis |
+| [`net/packet/replay`](../net/packet/replay/) | Timed or rate-limited replay, looping and IP/MAC rewriting |
+| [`net/netinfo`](../net/netinfo/) | Host interfaces, connection tables and traffic counters |
+| [`net/netinfo/addr`](../net/netinfo/addr/) | List, add and delete interface addresses |
+| [`net/netinfo/link`](../net/netinfo/link/) | Network interfaces and link state |
+| [`net/netinfo/ethtool`](../net/netinfo/ethtool/) | Driver, speed and link negotiation details |
+| [`net/netinfo/route`](../net/netinfo/route/) | List, add and delete host routes |
 
-```
-poller (base contract layer, runtime-primitive group)
-  Event engine (epoll/kqueue abstraction + io_uring completion engine) + timing wheel + ring buffer
-  └ shared by gnet and (later) ghttp
-
-gnet (capability layer)
-  ├─ (root)  reactor server: Server/Conn/EventHandler + protocol detection   ← M1 ✓
-  ├─ mux / codec / forward        data plane extensions                     ← M2 ✓
-  ├─ layers / packet / capture / netinfo   observation plane                ← M3 ✓
-  ├─ craft / replay / sniff       active plane                               ← M3 ✓ (replay in M4)
-  └─ gateway / actor              assembly & orchestration                   ← M4/M5 ✓
-```
-
-## Subpackages
-
-| Package | Purpose | Platforms | Status |
-|------|------|----------|--------|
-| `gnet` (root) | reactor server (EventHandler/Conn/protocol detection) + **`Listen`: stdlib-compatible engine Listener/Conn** (http/ghttp/grpc plug in via `Serve(ln)` with zero changes) | linux / bsd (Windows in M5) | **M1 ✓ / backing component ✓** |
-| `mux` | connection multiplexing: many streams over one conn, yamux-compatible framing, per-stream flow control, FIN half-close, ping keepalive | cross-platform | **M2 ✓** |
-| `codec` | stream framing: LengthField/Delimiter/Line/FixedLength/HTTP framers | cross-platform | **M2 ✓** |
-| `addr` | address add/delete/list | linux / windows / unsupported | current |
-| `capture` | live capture to pcap/pcapng + **BPF expression compiler** (byte-identical to tcpdump -dd) | linux | **M3 ✓** |
-| `ethtool` | driver/speed/negotiation info | linux / windows / unsupported | current |
-| `forward` | TCP (protocol-aware) / UDP bridges, FIN half-close, splice kernel relay | cross-platform | **M2 ✓** |
-| `layers` | Ethernet/IPv4/IPv6/TCP/UDP/ICMP/ARP/DNS decode & **encode** (packet crafting, auto checksums) | cross-platform | **M3 ✓** |
-| `link` | link info (with ethtool) | linux / windows / unsupported | current |
-| `netinfo` | interface view + **connections/IO counters/proto counters** (/proc sources) | linux / depends on subpackages | **M4 ✓** |
-| `packet` | unified packet adapter + layers parse cache (Parse/NetworkLayer/TransportLayer) | cross-platform | **M3 ✓** |
-| `pcap` | unified capture file I/O, format detection, and BPF filtering (pcap / pcapng) | cross-platform | current |
-| `rawcap` | live capture: Linux AF_PACKET / **macOS·BSD /dev/bpf** / **Windows npcap dynamic loading** | linux ✓ / bsd cross-compiled / windows open-failure path tested, live capture untested | **M5 ✓** |
-| `route` | route add/delete/list | linux / windows / unsupported | current |
-| `craft` | packet crafting & injection: layers assembly + AF_PACKET/conn backends | linux / cross-platform | **M3 ✓** |
-| `sniff` | sniffing pipeline: Source→FlowTracker (5-tuple)→Reassembler (TCP reorder)→Analyzer | cross-platform | **M3 ✓** |
-| `replay` | traffic replay: timestamp/pps/multiplier pacing, IP+MAC rewrite (incremental checksums), looped replay | cross-platform | **M4 ✓** |
-| `gateway` | L4 gateway: rule routing + TCP/UDP port forwarding + protocol-aware hooks | cross-platform | **M4 ✓** |
-| `actor` | actor orchestration: Worker conn ownership + serial mailbox (zhenyi zactor model) | cross-platform | **M5 ✓** |
+Import individual packages inside the `net/stream/` directory. For native backends,
+permissions and integration tests, see [platform support](platform-support.md).
 
 On Windows, `rawcap.OpenLive` returns the interface name and Npcap diagnostic when opening fails.
 
 ## Unified capture file API
 
-All capture file formats live in `github.com/sofiworker/keel/net/pcap`.
+All capture file formats live in `github.com/sofiworker/keel/net/capture/pcap`.
 `NewReader(io.Reader)` detects classic pcap (microseconds/nanoseconds, either byte
 order) and pcapng from the file signature without seeking. Both return the same
 `Packet` type. `NewWriter` defaults to classic pcap; use
@@ -99,7 +88,7 @@ close their input. `Writer.Close` flushes buffers and closes an underlying
 Concurrent writes require caller synchronization. Future format implementations
 and dispatch belong in this package, sharing the reader, writer, and packet API.
 
-**Migration (breaking change):** `gnet/pcapng` has been removed. Import `github.com/sofiworker/keel/net/pcap`;
+**Migration (breaking change):** `gnet/pcapng` has been removed. Import `github.com/sofiworker/keel/net/capture/pcap`;
 `NewReader` now returns `(*Reader, error)`. Add `WithFormat(FormatPCAPNG)` when
 creating a pcapng writer, and replace `WritePacket(id, data, ts, opts...)` with
 `WritePacket(&pcap.Packet{InterfaceID: id, Data: data, Timestamp: ts, Options: opts})`.
@@ -151,22 +140,23 @@ See the [server tests](../net/server_test.go) and [echo benchmarks](../net/echo_
 ## Engine switching
 
 ```go
-// Custom engine (io_uring lands through this hook)
+// Supply a readiness engine.
 s := gnet.New(h, gnet.WithEngine(eng))
 
-// Busy-poll mode: yield when idle for the lowest wake latency
-// (recommended on virtualization where kernel thread wakeups are expensive;
-// real hardware can keep the default blocking mode)
-s := gnet.New(h, gnet.WithPollInterval(0))
+// Use busy polling on a server with a built-in epoll or kqueue engine.
+busy := gnet.New(h, gnet.WithPollInterval(0))
 ```
 
 
-## Stdlib backing (Listen)
+## Serving HTTP with Listen
+
+`gnet.Listen` returns a standard `net.Listener`. Pass it to `http.Server.Serve`
+or to the Keel server's `ghttp.Server.ServeContext`. To supply a specific engine,
+pass `gnet.WithEngine(engine)` to `gnet.Listen`. The [HTTP round-trip test](../net/http_test.go)
+uses `net/poller`, the Keel server and the client on a loopback socket.
 
 ```go
-// Engine-driven, stdlib-compatible listener: accepts and conn I/O run on
-// the epoll engine; any stdlib-based server plugs in with zero changes
-// (ghttp works the same via Serve(ln)).
+// The listener uses the platform reactor and implements net.Listener.
 ln, err := gnet.Listen(":8080")
 if err != nil {
     log.Fatal(err)
@@ -187,5 +177,5 @@ For throughput scenarios prefer the multi-connection benchmarks.
 ## Usage (layers)
 
 ```go
-import "github.com/sofiworker/keel/net/layers"
+import "github.com/sofiworker/keel/net/packet/layers"
 ```

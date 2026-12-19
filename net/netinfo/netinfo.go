@@ -1,3 +1,5 @@
+// Package netinfo 汇总主机的网络接口、连接表和流量统计。
+// Package netinfo reports host interfaces, network connections and traffic counters.
 package netinfo
 
 import (
@@ -5,9 +7,9 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/sofiworker/keel/net/addr"
-	"github.com/sofiworker/keel/net/link"
-	"github.com/sofiworker/keel/net/route"
+	"github.com/sofiworker/keel/net/netinfo/addr"
+	"github.com/sofiworker/keel/net/netinfo/link"
+	"github.com/sofiworker/keel/net/netinfo/route"
 )
 
 // Interface 汇总网卡及其常见网络属性。

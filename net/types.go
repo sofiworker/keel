@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sofiworker/keel/poller"
+	"github.com/sofiworker/keel/net/poller"
 )
 
 // Action 是事件回调返回的连接处置动作。

@@ -2,14 +2,14 @@
 
 [English](../http-wire.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../http/wire/) · `github.com/sofiworker/keel/http/wire`
+[源码](../../net/http/wire/) · `github.com/sofiworker/keel/net/http/wire`
 
 > 开发中（pre-v1.0.0），API 不承诺向后兼容。
 
-HTTP 线格式层的公共原语，由 `http`（server）、`http/client` 与用户代码共用。只依赖标准库。
+HTTP 线格式层的公共原语，由 `net/http`（服务端）、`net/http/client` 与用户代码共用。只依赖标准库。
 
 ```text
-http (server) ──→ http/wire ←── http/client
+net/http ──→ net/http/wire ←── net/http/client
 ```
 
 线格式是同一份规范，两端各写一份必然漂移，所以放在这里。**策略**（重试、重连、错误映射成哪个状态码）不在本包，留在各端。

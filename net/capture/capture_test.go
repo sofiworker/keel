@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
 )
 
 type stubHandle struct {

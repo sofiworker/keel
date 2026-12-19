@@ -5,7 +5,7 @@ package capture
 import (
 	"fmt"
 
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
 	"golang.org/x/net/bpf"
 	"golang.org/x/sys/unix"
 )

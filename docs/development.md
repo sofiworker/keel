@@ -26,8 +26,9 @@ Documented defaults describe the current implementation, not a frozen contract.
 agent/                     Model/tool execution, sessions, context and sandbox
 cache/, config/, log/       Application utilities
 compress/, crypt/, gerr/     Data and error helpers
-http/                       Server, client, wire format and HTTP telemetry
-net/, poller/, resolver/     Networking capabilities and runtime primitives
+net/                        TCP reactor, streams, gateway, capture, packets and host interfaces
+net/poller/, net/resolver/   Event engines, buffers, timers and DNS
+net/http/                   Server, client, wire format and HTTP telemetry
 otel/                       Backend-neutral telemetry contracts
 otel/adapters/*/            Four independent backend modules
 retry/, rx/, sd/, sql/       Retry, reflection, discovery and database utilities

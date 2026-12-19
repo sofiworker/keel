@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh-CN/http-telemetry.md) | [Documentation](README.md)
 
-[Source](../http/adapters/gotel/) · `github.com/sofiworker/keel/http/adapters/gotel`
+[Source](../net/http/adapters/gotel/) · `github.com/sofiworker/keel/net/http/adapters/gotel`
 
 This adapter converts portable Tracer/Meter interfaces into HTTP middleware.
 Its declared package is `ghttpotel`; the directory retains the nested name
@@ -10,8 +10,8 @@ Its declared package is `ghttpotel`; the directory retains the nested name
 
 ```go
 import (
-    ghttp "github.com/sofiworker/keel/http"
-    ghttpotel "github.com/sofiworker/keel/http/adapters/gotel"
+    ghttp "github.com/sofiworker/keel/net/http"
+    ghttpotel "github.com/sofiworker/keel/net/http/adapters/gotel"
 )
 
 server := ghttp.NewServer()

@@ -19,7 +19,7 @@ import (
     stdhttp "net/http"
     "net/http/httptest"
 
-    keelhttp "github.com/sofiworker/keel/http"
+    keelhttp "github.com/sofiworker/keel/net/http"
 )
 
 func main() {

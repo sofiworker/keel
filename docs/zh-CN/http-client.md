@@ -2,7 +2,7 @@
 
 [English](../http-client.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../http/client/) · `github.com/sofiworker/keel/http/client`
+[源码](../../net/http/client/) · `github.com/sofiworker/keel/net/http/client`
 
 `ghttp` 的 HTTP 客户端：建立在标准库 `net/http` 之上的**编排层**，与 `ghttp` server 共用同一套语义与扩展模型。
 
@@ -30,7 +30,7 @@ resp, err := c.R().SetQueryParam("id", 1).SetResult(&user).Get("/users")
 | **不可重放的 body 直接拒绝** | 开启重试但 body 无法重放时，在**发出第一次请求之前**返回 `ErrBodyNotReplayable`，绝不静默重发空 body |
 | **对服务端响应格式零假设** | 没有隐式 envelope；结构化错误体经 `WithErrorDecoder` 显式接入 |
 | **标准库是第一公民** | 可注入 `*http.Client` / `http.RoundTripper` / `*net.Dialer` / `DialContext` / `http.CookieJar` / `CheckRedirect`，也能把本 Client 退化成 `http.RoundTripper` |
-| **不链入 server** | 本包不 import `ghttp` 父包；与 server 共享的线格式层（严格解码、media-type、SSE、日志单行化、`StatusCoder`）位于公开包 [`http/wire`](http-wire.md) |
+| **不链入 server** | 本包不 import `ghttp` 父包；与 server 共享的线格式层（严格解码、media-type、SSE、日志单行化、`StatusCoder`）位于公开包 [`net/http/wire`](http-wire.md) |
 
 ---
 
@@ -45,7 +45,7 @@ import (
     "fmt"
     "time"
 
-    "github.com/sofiworker/keel/http/client"
+    "github.com/sofiworker/keel/net/http/client"
 )
 
 type User struct {

@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net/layers"
-	"github.com/sofiworker/keel/net/pcap"
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/pcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
+	"github.com/sofiworker/keel/net/packet/layers"
 )
 
 // TestFromBytesAndParse 覆盖构造入口与解析缓存。

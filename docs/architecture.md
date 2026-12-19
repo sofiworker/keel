@@ -12,17 +12,23 @@ Each package's imports determine its dependencies.
 | --- | --- | --- |
 | Utilities | Cache contracts, errors, configuration, logging, retries, cryptography and compression | [Package index](README.md#package-guides) |
 | Network runtime | Readiness/completion contracts, ring buffer and timing wheel | [Poller](poller.md) |
-| Network capabilities | Reactor, capture, decoding, framing, multiplexing and forwarding | [Networking](networking.md) |
+| Network capabilities | Reactor, DNS, capture, decoding, framing, multiplexing and forwarding | [Networking](networking.md), [DNS](dns.md) |
 | HTTP | Server/client policy and shared protocol primitives | [Server](http.md), [client](http-client.md), [wire](http-wire.md) |
 | Telemetry contracts | Tracer, meter, instruments and lifecycle interfaces | [Telemetry](telemetry.md) |
 | Integration adapters | HTTP telemetry and vendor SDK integration | [HTTP telemetry](http-telemetry.md), [OTel](otel-adapter.md) |
 | Agent execution | Models, tools, sessions, contexts and sandboxes | [Agent SDK](agent.md) |
 
-## HTTP and telemetry
+## Networking and HTTP
+
+Paths in this diagram are relative to `github.com/sofiworker/keel/`. The root
+`net` package implements the TCP reactor. Its listener implements `net.Listener`,
+so applications can pass it to the HTTP server's `Serve` method. Poller, HTTP
+and DNS can each be imported independently.
 
 ```text
-http server ──→ http/wire ←── http/client
-http/adapters/gotel ──→ http + otel core
+net/stream/actor ──→ net ──→ net/poller
+net/http ──→ net/http/wire ←── net/http/client
+net/http/adapters/gotel ──→ net/http + net/http/wire + otel
 otel/adapters/* ──→ otel core + vendor SDK
 ```
 

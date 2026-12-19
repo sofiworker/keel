@@ -21,7 +21,7 @@ the build-tagged generic methods.
 go get github.com/sofiworker/keel
 ```
 
-Import individual packages, such as `github.com/sofiworker/keel/http/client`.
+Import individual packages, such as `github.com/sofiworker/keel/net/http/client`.
 During the rename, some folder names differ from their declared Go package names;
 [Migration](migration.md#package-identifiers) lists the current differences.
 

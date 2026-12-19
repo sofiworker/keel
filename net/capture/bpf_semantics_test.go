@@ -5,7 +5,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/sofiworker/keel/net/layers"
+	"github.com/sofiworker/keel/net/packet/layers"
 	"golang.org/x/net/bpf"
 )
 

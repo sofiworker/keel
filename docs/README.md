@@ -24,12 +24,12 @@ Documentation for the current development version. See the [project overview](..
 | [`config`](configuration.md) | File, environment and remote configuration |
 | [`crypt`](crypt.md) | Encryption and signing |
 | [`gerr`](errors.md) | Error trees, kinds and codes |
-| [`http`](http.md) | Routing, binding, middleware and OpenAPI |
 | [`log`](logging.md) | Structured logs and rotation |
 | [`net`](networking.md) | Reactor, capture, packets and forwarding |
+| [`net/http`](http.md) | Routing, binding, middleware and OpenAPI |
+| [`net/poller`](poller.md) | Event engines, ring buffer and timing wheel |
+| [`net/resolver`](dns.md) | DNS configuration and implementations |
 | [`otel`](telemetry.md) | Portable tracer and meter contracts |
-| [`poller`](poller.md) | Event engines, ring buffer and timing wheel |
-| [`resolver`](dns.md) | DNS configuration and implementations |
 | [`retry`](retry.md) | Backoff, jitter and cancellation |
 | [`rx`](reflection.md) | Reflection helpers |
 | [`sd`](discovery.md) | Discovery, registration and balancing |

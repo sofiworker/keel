@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net/pcap"
+	"github.com/sofiworker/keel/net/capture/pcap"
 )
 
 type writerOutput struct {

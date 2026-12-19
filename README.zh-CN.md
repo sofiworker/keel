@@ -25,6 +25,9 @@ Keel 意为船的「龙骨」；各包职责独立，可以按需组合。
 
 ## 安装
 
+**网络包导入路径有破坏性变更。** HTTP、Poller 和 DNS 已移至 `net/` 下，原有网络子包按职责归组。
+升级时请按[路径对照表](docs/zh-CN/migration.md#网络包导入路径)更新 import。
+
 根模块要求 **Go 1.25.12+**；OTel、OTLP、OTel Prometheus 适配器要求 **Go 1.26.0+**。
 通过 build tag 启用的 HTTP 泛型方法要求 Go 1.27+。
 
@@ -42,12 +45,14 @@ go get github.com/sofiworker/keel
 import (
     stdhttp "net/http"
 
-    keelhttp "github.com/sofiworker/keel/http"
     cache "github.com/sofiworker/keel/cache"
+    keelhttp "github.com/sofiworker/keel/net/http"
 )
 ```
 
 [使用说明](docs/zh-CN/usage.md)提供完整可运行的 HTTP 和内存缓存示例。
+
+从 `github.com/sofiworker/keel/net/gateway/forward` 导入 UDP 转发包。
 
 用 `agent.New(generate, options...)` 创建 Agent，再调用
 `a.Run(ctx, next, dispatch)`。输入源提供用户消息和工具结果，分发函数
@@ -62,7 +67,7 @@ import (
 | [安装说明](docs/zh-CN/installation.md) | 工具链、根模块与可选后端 |
 | [使用说明](docs/zh-CN/usage.md) | 完整示例与生命周期约定 |
 | [架构](docs/zh-CN/architecture.md) | 包职责与依赖边界 |
-| [迁移指南](docs/zh-CN/migration.md) | 从 gk 及旧的 g 前缀导入路径迁移 |
+| [迁移指南](docs/zh-CN/migration.md) | 网络包路径、gk 及旧的 g 前缀导入路径迁移 |
 | [平台支持](docs/zh-CN/platform-support.md) | 网络后端、权限与 Windows Npcap |
 | [开发说明](docs/zh-CN/development.md) | 目录、状态、检查项与文档约定 |
 | [发布流程](docs/zh-CN/release.md) | 5 个模块的版本与发布顺序 |

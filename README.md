@@ -26,6 +26,10 @@ A keel is the backbone of a ship; each package supplies a part of an application
 
 ## Installation
 
+**Breaking change for network imports.** HTTP, Poller and DNS now live under
+`net/`. Existing network subpackages are grouped by responsibility. Update imports
+using the [path mapping](docs/migration.md#network-imports).
+
 The root module requires **Go 1.25.12+**. The OTel, OTLP and OTel Prometheus adapter
 modules require **Go 1.26.0+**. Build-tagged HTTP generic methods require Go 1.27+.
 
@@ -44,12 +48,14 @@ Import the package you need. Explicit aliases distinguish it from standard libra
 import (
     stdhttp "net/http"
 
-    keelhttp "github.com/sofiworker/keel/http"
     cache "github.com/sofiworker/keel/cache"
+    keelhttp "github.com/sofiworker/keel/net/http"
 )
 ```
 
 [Usage](docs/usage.md) contains complete runnable HTTP and in-memory cache examples.
+
+For UDP forwarding, import `github.com/sofiworker/keel/net/gateway/forward`.
 
 Create an Agent with `agent.New(generate, options...)`, then call
 `a.Run(ctx, next, dispatch)`. The input source supplies user messages and tool
@@ -65,7 +71,7 @@ the history for each model request.
 | [Installation](docs/installation.md) | Toolchains, root module and optional backends |
 | [Usage](docs/usage.md) | Complete examples and lifecycle conventions |
 | [Architecture](docs/architecture.md) | Package responsibilities and dependency boundaries |
-| [Migration](docs/migration.md) | Moving from gk and g-prefixed import paths |
+| [Migration](docs/migration.md) | Network imports, gk and g-prefixed package paths |
 | [Platform support](docs/platform-support.md) | Network backends, privileges and Windows Npcap |
 | [Development](docs/development.md) | Repository layout, status, checks and document conventions |
 | [Release process](docs/release.md) | Versioning and publishing the five modules |

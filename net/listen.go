@@ -8,19 +8,12 @@ import (
 	"time"
 )
 
-// Listen 创建引擎驱动的标准库兼容 Listener：accept 走 epoll/kqueue 引擎，
-// Accept 返回的 net.Conn 由引擎分发读写（阻塞语义、截止时间、半关闭均
-// 满足标准库约定）。任何基于标准库的 server（net/http、ghttp、grpc 等）
-// 都可经 Serve(ln) 直接消费，ghttp 无需任何改动（2026-08-16 决策：
-// 垫底走标准库接口，不碰 ghttp server）。
+// Listen 创建由平台事件循环驱动的 TCP 监听器。返回的 net.Listener
+// 可直接传入标准库 http.Server.Serve 或 Keel 的 ghttp.Server.ServeContext。
 //
-// Listen creates an engine-driven, stdlib-compatible Listener: accepts run
-// on the epoll/kqueue engine and Accept returns net.Conns whose reads and
-// writes are dispatched by the engine (blocking semantics, deadlines and
-// half-close per stdlib conventions). Any stdlib-based server (net/http,
-// ghttp, grpc, ...) can consume it via Serve(ln) with zero ghttp changes
-// (2026-08-16 decision: back the transport at the stdlib interface level;
-// never touch the ghttp server).
+// Listen creates a TCP listener backed by the platform event loop. The returned
+// net.Listener can be passed to the standard library's http.Server.Serve or
+// Keel's ghttp.Server.ServeContext. Use [WithEngine] to supply a readiness engine.
 func Listen(addr string, opts ...ServerOption) (net.Listener, error) {
 	l := &engineListener{ch: make(chan net.Conn, 128), closed: make(chan struct{})}
 	l.srv = New(&passthroughHandler{ch: l.ch}, opts...)

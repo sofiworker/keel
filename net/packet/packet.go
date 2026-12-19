@@ -1,12 +1,15 @@
+// Package packet 统一表示实时抓包、抓包文件和原始字节中的报文，并缓存协议层解析结果。
+// Package packet adapts live captures, capture files and raw bytes into packets
+// with lazily decoded protocol layers.
 package packet
 
 import (
 	"sync"
 	"time"
 
-	"github.com/sofiworker/keel/net/layers"
-	"github.com/sofiworker/keel/net/pcap"
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/pcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
+	"github.com/sofiworker/keel/net/packet/layers"
 )
 
 // Packet 是统一的捕获数据结构：既承载原始报文，也缓存 layers 解析结果，

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net/pcap"
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/pcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
 )
 
 func TestFromRawcap(t *testing.T) {

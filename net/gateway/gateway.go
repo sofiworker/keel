@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sofiworker/keel/net/forward"
+	"github.com/sofiworker/keel/net/gateway/forward"
 )
 
 // Rule 是端口转发规则。

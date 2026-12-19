@@ -20,7 +20,7 @@
 go get github.com/sofiworker/keel
 ```
 
-按需导入具体包，例如 `github.com/sofiworker/keel/http/client`。
+按需导入具体包，例如 `github.com/sofiworker/keel/net/http/client`。
 改名期间，部分目录名与 Go 包声明仍不一致，当前差异见[迁移指南](migration.md#包标识符)。
 
 ## 可选遥测后端

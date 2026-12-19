@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sofiworker/keel/http"
-	ghttpotel "github.com/sofiworker/keel/http/adapters/gotel"
+	"github.com/sofiworker/keel/net/http"
+	ghttpotel "github.com/sofiworker/keel/net/http/adapters/gotel"
 )
 
 func TestHTTPMetrics(t *testing.T) {

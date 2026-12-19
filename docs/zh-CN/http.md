@@ -2,9 +2,10 @@
 
 [English](../http.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../http/) · `github.com/sofiworker/keel/http`
+[源码](../../net/http/) · `github.com/sofiworker/keel/net/http`
 
 `ghttp` 提供基于 `net/http` 的路由、泛型请求绑定、中间件和 OpenAPI 工具。
+参见[处理函数示例](usage.md#http-处理函数)与[接入 reactor 监听器的示例](networking.md#通过-listen-提供-http-服务)。
 
 ## 参数访问
 
@@ -60,7 +61,7 @@ route := ghttp.WS("/ws", websocketHandler,
 ```
 
 ghttp 不实现 WebSocket 协议，也不定义连接包装或升级适配器。原来的 `ghttp/ws`
-包已移除；使用方需要迁移到自己选择的库。升级路由行为见 [WebSocket 测试](../../http/websocket_test.go)。
+包已移除；使用方需要迁移到自己选择的库。升级路由行为见 [WebSocket 测试](../../net/http/websocket_test.go)。
 
 `WS` 注册 GET 路由，保留 Server、Group 和路由中间件，以及正常的错误处理链。
 `WithInput` / `WithOutput` 不适用。路由元信息为 `RouteWebSocket`，OpenAPI 描述握手

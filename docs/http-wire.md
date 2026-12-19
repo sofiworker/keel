@@ -2,13 +2,13 @@
 
 **English** | [简体中文](zh-CN/http-wire.md) | [Documentation](README.md)
 
-[Source](../http/wire/) · `github.com/sofiworker/keel/http/wire`
+[Source](../net/http/wire/) · `github.com/sofiworker/keel/net/http/wire`
 
 Shared protocol primitives used by the server, client and application code.
 The package imports only the standard library and contains no retry, routing or response policy.
 
 ```text
-http server ──→ http/wire ←── http/client
+net/http ──→ net/http/wire ←── net/http/client
 ```
 
 ## Capabilities

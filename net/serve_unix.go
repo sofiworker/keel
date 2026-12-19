@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sofiworker/keel/poller"
+	"github.com/sofiworker/keel/net/poller"
 	"golang.org/x/sys/unix"
 )
 

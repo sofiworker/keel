@@ -1,3 +1,5 @@
+// Package capture 提供实时抓包、BPF 过滤和 pcap、pcapng 文件写入。
+// Package capture filters live packets with BPF and records them in pcap or pcapng files.
 package capture
 
 import (
@@ -10,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sofiworker/keel/net/pcap"
-	"github.com/sofiworker/keel/net/rawcap"
+	"github.com/sofiworker/keel/net/capture/pcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
 	"golang.org/x/net/bpf"
 )
 
