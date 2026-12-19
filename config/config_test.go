@@ -1,7 +1,6 @@
 package config
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -134,9 +133,7 @@ func TestConfigTypedAccessors(t *testing.T) {
 
 func TestHotReloadOnFileChange(t *testing.T) {
 	assert := assert.New(t)
-	tempDir, err := os.MkdirTemp("", "gconfig_hot_reload")
-	assert.NoError(err)
-	defer os.RemoveAll(tempDir)
+	tempDir := t.TempDir()
 
 	// 准备初始配置文件
 	configContent := "" +
@@ -148,28 +145,30 @@ func TestHotReloadOnFileChange(t *testing.T) {
 	configFilePath := setupTestFile(t, tempDir, "config2.yaml", configContent)
 
 	// 设置环境变量，确保其优先级在热加载后依然最高
-	os.Setenv("APP_DATABASE_PASSWORD", "env_password_always_wins")
-	defer os.Unsetenv("APP_DATABASE_PASSWORD")
+	t.Setenv("APP_DATABASE_PASSWORD", "env_password_always_wins")
 
-	var cfg TestAppConfig
-	reloaded := make(chan struct{}, 1)
-
-	// 定义回调函数，当配置变更时，它会重新 unmarshal 并通知测试完成
+	// 一次写入可能触发多次回调，每次都传递独立的配置快照。
+	type reloadResult struct {
+		cfg TestAppConfig
+		err error
+	}
+	reloaded := make(chan reloadResult, 1)
 	reloadCallback := func(c Unmarshaler) {
-		fmt.Println("Hot reload callback triggered!")
-		err := c.Unmarshal(&cfg)
-		assert.NoError(err)
-		if cfg.App.Name == "ReloadedApp" && cfg.Database.Host == "reloaded_host" {
-			select {
-			case reloaded <- struct{}{}:
-			default:
-			}
+		var next TestAppConfig
+		err := c.Unmarshal(&next)
+		if err == nil && (next.App.Name != "ReloadedApp" || next.Database.Host != "reloaded_host") {
+			return
+		}
+		select {
+		case reloaded <- reloadResult{cfg: next, err: err}:
+		default:
 		}
 	}
 
 	// 创建加载器，并进行首次加载
 	loader, err := New(WithFile(configFilePath), WithOnChangeCallback(reloadCallback))
 	assert.NoError(err)
+	var cfg TestAppConfig
 	err = loader.Unmarshal(&cfg) // 隐式调用 Load()
 	assert.NoError(err)
 
@@ -185,13 +184,16 @@ func TestHotReloadOnFileChange(t *testing.T) {
 		"database:\n" +
 		"  host: \"reloaded_host\"\n" +
 		"  password: \"reloaded_file_password\"\n"
-	time.Sleep(100 * time.Millisecond) // 等待 watcher 启动
 	err = os.WriteFile(configFilePath, []byte(newConfigContent), 0644)
 	assert.NoError(err)
 
 	// 文件监视器可能先收到截断事件、再收到写入事件；等待目标配置实际完成加载。
 	select {
-	case <-reloaded:
+	case result := <-reloaded:
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		cfg = result.cfg
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for hot reload")
 	}
