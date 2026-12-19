@@ -54,3 +54,17 @@ func TestUDPBridgeForward(t *testing.T) {
 	_ = bridge.Close()
 	<-done
 }
+
+func TestUDPBridgeLateDatagram(t *testing.T) {
+	bridge, err := NewUDPBridge(nil, "127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bridge.Close(); err != nil {
+		t.Fatal(err)
+	}
+	bridge.handleIncomingData([]byte("late"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345})
+	if count := bridge.GetActiveSessions(); count != 0 {
+		t.Fatalf("created %d sessions after close", count)
+	}
+}

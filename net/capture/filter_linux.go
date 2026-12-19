@@ -10,19 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func attachFilterIfAny(handle rawcap.Handle, f Filter) error {
-	if len(f.Instructions) == 0 && len(f.Raw) == 0 {
-		return nil
-	}
-
-	raw, err := toRawInstructions(f)
-	if err != nil {
-		return err
-	}
-	if len(raw) == 0 {
-		return nil
-	}
-
+func attachFilter(handle rawcap.Handle, raw []bpf.RawInstruction) error {
 	fd, err := fdFromHandle(handle)
 	if err != nil {
 		return err
@@ -45,16 +33,6 @@ func fdFromHandle(h rawcap.Handle) (int, error) {
 		return 0, fmt.Errorf("unexpected raw handle type %T", raw)
 	}
 	return fd, nil
-}
-
-func toRawInstructions(f Filter) ([]bpf.RawInstruction, error) {
-	if len(f.Raw) > 0 {
-		return f.Raw, nil
-	}
-	if len(f.Instructions) == 0 {
-		return nil, nil
-	}
-	return bpf.Assemble(f.Instructions)
 }
 
 func toSockFprog(raw []bpf.RawInstruction) *unix.SockFprog {

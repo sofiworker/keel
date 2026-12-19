@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sofiworker/keel/net/capture/pcap"
+	"github.com/sofiworker/keel/net/capture/rawcap"
 )
 
 type writerOutput struct {
@@ -30,9 +31,12 @@ func TestBuildWriterFormats(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, src := range sources {
-				if err := w.WritePacket(src, []byte{byte(src.writerID)}, time.Unix(1, 0)); err != nil {
+				if err := w.WritePacket(src, &rawcap.Packet{Data: []byte{byte(src.writerID)}, Info: &rawcap.PacketInfo{Timestamp: time.Unix(1, 0), Length: 42}}); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
 			}
 			if err := w.Close(); err != nil {
 				t.Fatal(err)
@@ -46,7 +50,7 @@ func TestBuildWriterFormats(t *testing.T) {
 			}
 			for _, src := range sources {
 				pkt, err := r.ReadPacket()
-				if err != nil || pkt.InterfaceID != src.writerID || !bytes.Equal(pkt.Data, []byte{byte(src.writerID)}) {
+				if err != nil || pkt.InterfaceID != src.writerID || pkt.OriginalLength() != 42 || !bytes.Equal(pkt.Data, []byte{byte(src.writerID)}) {
 					t.Fatalf("packet = %+v, %v", pkt, err)
 				}
 			}

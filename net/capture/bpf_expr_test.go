@@ -46,7 +46,9 @@ func parseTcpdumpDD(t *testing.T, out string) []bpf.Instruction {
 		}
 		code, jt, jf, k := parts[0], uint8(parts[1]), uint8(parts[2]), parts[3]
 		switch code {
-		case 0x28, 0x20: // LD W ABS
+		case 0x28: // LD H ABS
+			insns = append(insns, bpf.LoadAbsolute{Size: 2, Off: k})
+		case 0x20: // LD W ABS
 			insns = append(insns, bpf.LoadAbsolute{Size: 4, Off: k})
 		case 0x30: // LD B ABS
 			insns = append(insns, bpf.LoadAbsolute{Size: 1, Off: k})
@@ -121,8 +123,14 @@ func TestCompileExprErrors(t *testing.T) {
 		"tcp and",
 		"host notanip",
 		"port",
+		"port 65536",
+		"portrange 100-50",
+		strings.Repeat("port 80 or ", 14) + "port 81",
 		"portrange 1",
 		"unknownkeyword",
+		"tcp && udp",
+		"ip6 host ::1",
+		"src tcp",
 		"net 10.0.0.0/33",
 		"(tcp",
 	} {

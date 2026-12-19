@@ -15,34 +15,34 @@ import (
 // net.Listener can be passed to the standard library's http.Server.Serve or
 // Keel's ghttp.Server.ServeContext. Use [WithEngine] to supply a readiness engine.
 func Listen(addr string, opts ...ServerOption) (net.Listener, error) {
+	return listenWithTimeout(addr, 5*time.Second, opts...)
+}
+
+func listenWithTimeout(addr string, timeout time.Duration, opts ...ServerOption) (net.Listener, error) {
 	l := &engineListener{ch: make(chan net.Conn, 128), closed: make(chan struct{})}
-	l.srv = New(&passthroughHandler{ch: l.ch}, opts...)
-
-	errc := make(chan error, 1)
-	go func() { errc <- l.srv.Serve(addr) }()
+	ready := make(chan struct{})
+	l.srv = New(&passthroughHandler{ch: l.ch, ready: ready}, opts...)
 	go func() {
-		if err := <-errc; err != nil {
-			l.mu.Lock()
-			l.serveErr = err
-			l.mu.Unlock()
-			l.once.Do(func() { close(l.closed) })
-		}
+		err := l.srv.Serve(addr)
+		l.mu.Lock()
+		l.serveErr = err
+		l.mu.Unlock()
+		l.once.Do(func() { close(l.closed) })
 	}()
-
-	// 等待监听就绪（bind 失败即刻返回错误，与 net.Listen 语义一致）。
-	deadline := time.Now().Add(5 * time.Second)
-	for l.srv.Addr() == nil {
-		select {
-		case <-l.closed:
-			return nil, l.err()
-		default:
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ready:
+		return l, nil
+	case <-l.closed:
+		if err := l.err(); err != nil {
+			return nil, err
 		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("gnet: listen %s: timeout", addr)
-		}
-		time.Sleep(time.Millisecond)
+		return nil, net.ErrClosed
+	case <-timer.C:
+		l.srv.shutdown()
+		return nil, fmt.Errorf("gnet: listen %s: timeout", addr)
 	}
-	return l, nil
 }
 
 // engineListener 是引擎驱动的 net.Listener 实现。
@@ -61,6 +61,11 @@ type engineListener struct {
 func (l *engineListener) Accept() (net.Conn, error) {
 	select {
 	case c := <-l.ch:
+		select {
+		case <-l.closed:
+			return nil, net.ErrClosed
+		default:
+		}
 		if c == nil {
 			return nil, net.ErrClosed
 		}
@@ -105,10 +110,11 @@ func (l *engineListener) err() error {
 // only enters the inbound buffer with no extra processing (consumed by the
 // user's Read).
 type passthroughHandler struct {
-	ch chan net.Conn
+	ch    chan net.Conn
+	ready chan struct{}
 }
 
-func (p *passthroughHandler) OnBoot(_ *Server) error          { return nil }
+func (p *passthroughHandler) OnBoot(_ *Server) error          { close(p.ready); return nil }
 func (p *passthroughHandler) OnTraffic(_ Conn) Action         { return ActionNone }
 func (p *passthroughHandler) OnClose(Conn, error)             {}
 func (p *passthroughHandler) OnTick() (time.Duration, Action) { return time.Second, ActionNone }

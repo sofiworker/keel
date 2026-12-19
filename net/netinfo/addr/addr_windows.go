@@ -4,9 +4,12 @@ package addr
 
 import (
 	"fmt"
+	"math"
 	"net"
+	"strings"
 	"unsafe"
 
+	"github.com/sofiworker/keel/net/internal/netutil"
 	"golang.org/x/sys/windows"
 )
 
@@ -22,12 +25,12 @@ func list(iface string) ([]Address, error) {
 	}
 	var out []Address
 	for _, a := range adapters {
-		if iface != "" && a.Name != iface && a.FriendlyName != iface {
+		if iface != "" && !strings.EqualFold(a.Name, iface) && !strings.EqualFold(a.FriendlyName, iface) {
 			continue
 		}
 		for _, ua := range a.Unicast {
 			out = append(out, Address{
-				IfIndex: int(a.IfIndex),
+				IfIndex: int(a.index(ua.IP)),
 				IfName:  a.Name,
 				IPNet:   ua,
 				Scope:   scopeOf(ua.IP),
@@ -37,31 +40,86 @@ func list(iface string) ([]Address, error) {
 	return out, nil
 }
 
-func add(Address) error {
-	return ErrNotSupported
+func add(a Address) error        { return changeAddress(a, "CreateUnicastIpAddressEntry") }
+func deleteAddr(a Address) error { return changeAddress(a, "DeleteUnicastIpAddressEntry") }
+
+func changeAddress(a Address, op string) error {
+	adapters, err := fetchAdapters()
+	if err != nil {
+		return err
+	}
+	row, err := addressRow(a, adapters)
+	if err != nil {
+		return err
+	}
+	if err := netutil.ChangeRow(op, unsafe.Pointer(&row)); err != nil {
+		return fmt.Errorf("addr: %s on interface %d: %w", a.IPNet, row.InterfaceIndex, err)
+	}
+	return nil
 }
 
-func deleteAddr(Address) error {
-	return ErrNotSupported
+func addressRow(a Address, adapters []adapterInfo) (unicastRow, error) {
+	var row unicastRow
+	ip, prefix, err := netutil.Prefix(a.IPNet)
+	if err != nil {
+		return row, fmt.Errorf("addr: %w", err)
+	}
+	if a.Peer != nil || a.Label != "" {
+		return row, fmt.Errorf("addr: peer or label: %w", ErrNotSupported)
+	}
+	if a.IfName == "" && a.IfIndex == 0 {
+		return row, fmt.Errorf("addr: interface is required")
+	}
+	for _, adapter := range adapters {
+		if a.IfName != "" && !strings.EqualFold(a.IfName, adapter.Name) && !strings.EqualFold(a.IfName, adapter.FriendlyName) {
+			continue
+		}
+		index := adapter.index(ip)
+		if index == 0 || a.IfIndex != 0 && int(index) != a.IfIndex {
+			continue
+		}
+		row.InterfaceIndex = index
+		addr := netutil.Sockaddr(ip, index)
+		row.Address = *(*windows.RawSockaddrInet6)(unsafe.Pointer(&addr))
+		row.OnLinkPrefixLength = uint8(prefix)
+		row.ValidLifetime = math.MaxUint32
+		row.PreferredLifetime = math.MaxUint32
+		row.PrefixOrigin = windows.IpPrefixOriginManual
+		row.SuffixOrigin = windows.IpSuffixOriginManual
+		return row, nil
+	}
+	return row, fmt.Errorf("addr: interface %q (index %d) not found", a.IfName, a.IfIndex)
 }
 
 type adapterInfo struct {
 	Name         string
 	FriendlyName string
 	IfIndex      uint32
+	IPv6Index    uint32
 	Unicast      []*net.IPNet
 }
 
-// scopeOf 按地址族给粗略作用域（IPv6 link-local=2，其余=0；Windows 侧
-// 无精确 unicast scope 源，Linux 侧为 netlink scope）。
-// scopeOf returns a coarse scope by address family (IPv6 link-local=2,
-// otherwise 0; Windows lacks a precise unicast scope source, Linux uses the
-// netlink scope).
-func scopeOf(ip net.IP) int {
-	if ip.To4() == nil && (ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()) {
-		return 2
+func (a adapterInfo) index(ip net.IP) uint32 {
+	if ip.To4() == nil && a.IPv6Index != 0 {
+		return a.IPv6Index
 	}
-	return 0
+	return a.IfIndex
+}
+
+// Native IPv6 scope levels. Zero retains the default for global unicast.
+func scopeOf(ip net.IP) int {
+	switch {
+	case ip.IsLoopback():
+		return 1
+	case ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast():
+		return 2
+	case ip.To4() == nil && ip.IsMulticast():
+		return int(ip.To16()[1] & 0x0f)
+	case ip.To4() == nil && len(ip) == net.IPv6len && ip[0] == 0xfe && ip[1]&0xc0 == 0xc0:
+		return 5
+	default:
+		return 0
+	}
 }
 
 func fetchAdapters() ([]adapterInfo, error) {
@@ -104,6 +162,7 @@ func parseAdapters(adapter *windows.IpAdapterAddresses) []adapterInfo {
 			Name:         windows.BytePtrToString(a.AdapterName),
 			FriendlyName: windows.UTF16PtrToString(a.FriendlyName),
 			IfIndex:      a.IfIndex,
+			IPv6Index:    a.Ipv6IfIndex,
 		}
 		for ua := a.FirstUnicastAddress; ua != nil; ua = ua.Next {
 			if ipnet := socketAddressToIPNet(ua.Address, ua.OnLinkPrefixLength); ipnet != nil {
@@ -119,11 +178,10 @@ func socketAddressToIPNet(sa windows.SocketAddress, prefixLen uint8) *net.IPNet 
 	if sa.Sockaddr == nil {
 		return nil
 	}
-	rsa := (*windows.RawSockaddrAny)(unsafe.Pointer(sa.Sockaddr))
-	switch rsa.Addr.Family {
+	switch sa.Sockaddr.Addr.Family {
 	case windows.AF_INET:
 		sa4 := (*windows.RawSockaddrInet4)(unsafe.Pointer(sa.Sockaddr))
-		ip := net.IP(sa4.Addr[:])
+		ip := append(net.IP(nil), sa4.Addr[:]...)
 		mask := net.CIDRMask(int(prefixLen), 32)
 		if mask == nil {
 			return nil
@@ -131,7 +189,7 @@ func socketAddressToIPNet(sa windows.SocketAddress, prefixLen uint8) *net.IPNet 
 		return &net.IPNet{IP: ip, Mask: mask}
 	case windows.AF_INET6:
 		sa6 := (*windows.RawSockaddrInet6)(unsafe.Pointer(sa.Sockaddr))
-		ip := net.IP(sa6.Addr[:])
+		ip := append(net.IP(nil), sa6.Addr[:]...)
 		mask := net.CIDRMask(int(prefixLen), 128)
 		if mask == nil {
 			return nil

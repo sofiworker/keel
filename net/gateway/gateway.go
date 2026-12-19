@@ -1,16 +1,13 @@
-// Package gateway 提供 L4 网关：规则路由 + TCP/UDP 端口转发，复用
-// forward 的桥接引擎（TCP 半关闭、协议感知钩子）。L3/TUN 用户态栈网关
-// 规划于 M5+（可选集成 gVisor netstack，需单独评审）。
-//
-// Package gateway provides an L4 gateway: rule routing plus TCP/UDP port
-// forwarding, reusing the forward bridging engines (TCP half-close,
-// protocol-aware hooks). An L3/TUN userspace-stack gateway is planned for
-// M5+ (optional gVisor netstack integration, pending review).
+// Package gateway 提供 IPv4/IPv6 TUN 路由及 TCP/UDP 端口转发。
+// Package gateway routes IP packets between TUN devices and forwards TCP and
+// UDP ports with optional protocol-aware hooks.
 package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"sync"
@@ -30,8 +27,10 @@ type Rule struct {
 	Protocol string
 }
 
-// Gateway 是 L4 网关。
-// Gateway is the L4 gateway.
+// ErrAlreadyRun reports reuse of a single-run Gateway.
+var ErrAlreadyRun = errors.New("gateway: already run")
+
+// Gateway runs L3 routing and L4 forwarding rules.
 type Gateway struct {
 	rules []Rule
 
@@ -40,11 +39,11 @@ type Gateway struct {
 	bufSize int
 	timeout time.Duration
 
-	mu     sync.Mutex
-	lns    []net.Listener
-	udps   []*net.UDPConn
-	closed bool
-	wg     sync.WaitGroup
+	ports   []*tunPort
+	mu      sync.Mutex
+	cancel  context.CancelCauseFunc
+	stopped bool
+	done    chan struct{}
 }
 
 // Option 配置网关。
@@ -89,96 +88,137 @@ func WithTimeout(d time.Duration) Option {
 // New 创建网关（规则在 Run 时生效）。
 // New creates a gateway (rules take effect on Run).
 func New(rules []Rule, opts ...Option) *Gateway {
-	g := &Gateway{rules: rules, logger: log.Default()}
+	g := &Gateway{rules: append([]Rule(nil), rules...), logger: log.Default(), done: make(chan struct{})}
 	for _, o := range opts {
 		o(g)
 	}
 	return g
 }
 
-// Run 启动全部规则的监听并阻塞，直至 ctx 取消或 Stop。
-// Run starts listeners for all rules and blocks until ctx cancellation or
-// Stop.
-func (g *Gateway) Run(ctx context.Context) error {
+// Run starts the configured gateways and waits for Stop, cancellation or an
+// I/O error. One Gateway owns one run and all devices supplied via WithTUN.
+func (g *Gateway) Run(ctx context.Context) (runErr error) {
+	g.mu.Lock()
+	if g.cancel != nil {
+		g.mu.Unlock()
+		return ErrAlreadyRun
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	g.cancel = cancel
+	if g.stopped {
+		cancel(nil)
+	}
+	g.mu.Unlock()
+	defer close(g.done)
+	var workers sync.WaitGroup
+	var listeners []io.Closer
+	defer func() {
+		cancel(nil)
+		for _, ln := range listeners {
+			_ = ln.Close()
+		}
+		for _, port := range g.ports {
+			if port.device != nil {
+				if err := port.device.Close(); err != nil {
+					runErr = errors.Join(runErr, fmt.Errorf("gateway: close %s: %w", port.device.Name(), err))
+				}
+			}
+		}
+		workers.Wait()
+	}()
+	routes, err := g.routes()
+	if err != nil {
+		return err
+	}
+	var config net.ListenConfig
 	for _, rule := range g.rules {
+		if ctx.Err() != nil {
+			break
+		}
 		switch rule.Protocol {
 		case "", "tcp":
-			ln, err := net.Listen("tcp", rule.Listen)
+			ln, err := config.Listen(ctx, "tcp", rule.Listen)
 			if err != nil {
-				g.closeAll()
 				return fmt.Errorf("gateway: listen %s: %w", rule.Listen, err)
 			}
-			g.mu.Lock()
-			g.lns = append(g.lns, ln)
-			g.mu.Unlock()
-			g.wg.Add(1)
-			go g.serveTCP(ctx, ln, rule.Upstream)
+			listeners = append(listeners, ln)
+			workers.Go(func() {
+				if err := g.serveTCP(ctx, ln, rule.Upstream, &workers); err != nil {
+					cancel(err)
+				}
+			})
 		case "udp":
-			addr, err := net.ResolveUDPAddr("udp", rule.Listen)
+			packet, err := config.ListenPacket(ctx, "udp", rule.Listen)
 			if err != nil {
-				g.closeAll()
-				return fmt.Errorf("gateway: resolve %s: %w", rule.Listen, err)
-			}
-			uc, err := net.ListenUDP("udp", addr)
-			if err != nil {
-				g.closeAll()
 				return fmt.Errorf("gateway: listen %s: %w", rule.Listen, err)
 			}
-			g.mu.Lock()
-			g.udps = append(g.udps, uc)
-			g.mu.Unlock()
-			g.wg.Add(1)
-			go g.serveUDP(ctx, uc, rule.Upstream)
+			bridge, err := forward.NewUDPBridge(packet.(*net.UDPConn), rule.Upstream, forward.UDPConfig{Logger: g.logger})
+			if err != nil {
+				_ = packet.Close()
+				return fmt.Errorf("gateway: UDP upstream %s: %w", rule.Upstream, err)
+			}
+			listeners = append(listeners, bridge)
+			workers.Go(func() {
+				if err := bridge.Start(); err != nil {
+					cancel(fmt.Errorf("gateway: UDP bridge: %w", err))
+				}
+			})
 		default:
-			g.closeAll()
 			return fmt.Errorf("gateway: unknown protocol %q", rule.Protocol)
 		}
 	}
+	for _, port := range g.ports {
+		workers.Go(func() {
+			if err := port.forward(ctx, routes); err != nil {
+				cancel(err)
+			}
+		})
+	}
 	<-ctx.Done()
-	g.closeAll()
-	g.wg.Wait()
-	if err := ctx.Err(); err != nil && err != context.Canceled {
-		return err
+	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
+		return cause
 	}
 	return nil
 }
 
-// Stop 关闭全部监听并等待转发结束。
-// Stop closes all listeners and waits for forwards to finish.
+// Stop cancels Run and waits for listeners, devices and active bridges.
 func (g *Gateway) Stop(ctx context.Context) error {
-	g.closeAll()
-	done := make(chan struct{})
-	go func() {
-		g.wg.Wait()
-		close(done)
-	}()
+	g.mu.Lock()
+	g.stopped = true
+	cancel := g.cancel
+	g.mu.Unlock()
+	if cancel == nil {
+		return nil
+	}
+	cancel(nil)
 	select {
-	case <-done:
+	case <-g.done:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-// serveTCP 接受连接并经 forward 桥接转发到上游。
-// serveTCP accepts conns and forwards them upstream via the forward bridge.
-func (g *Gateway) serveTCP(ctx context.Context, ln net.Listener, upstream string) {
-	defer g.wg.Done()
+func (g *Gateway) serveTCP(ctx context.Context, ln net.Listener, upstream string, workers *sync.WaitGroup) error {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			return // 监听已关闭
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("gateway: accept: %w", err)
 		}
-		go g.forwardTCP(upstream, conn)
+		workers.Go(func() { g.forwardTCP(ctx, upstream, conn) })
 	}
 }
 
-// forwardTCP 建立上游连接并桥接。
-// forwardTCP dials the upstream and bridges.
-func (g *Gateway) forwardTCP(upstream string, local net.Conn) {
-	remote, err := net.DialTimeout("tcp", upstream, 10*time.Second)
+func (g *Gateway) forwardTCP(ctx context.Context, upstream string, local net.Conn) {
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	remote, err := dialer.DialContext(ctx, "tcp", upstream)
 	if err != nil {
-		g.logger.Printf("gateway: dial %s: %v", upstream, err)
+		if ctx.Err() == nil {
+			g.logger.Printf("gateway: dial %s: %v", upstream, err)
+		}
 		_ = local.Close()
 		return
 	}
@@ -187,43 +227,7 @@ func (g *Gateway) forwardTCP(upstream string, local net.Conn) {
 		Logger:     g.logger,
 		Timeout:    g.timeout,
 	}, &forward.ByteOrderConfig{ProtocolHandler: g.handler})
+	stop := context.AfterFunc(ctx, func() { _ = bridge.Close() })
+	defer stop()
 	_ = bridge.Start()
-}
-
-// serveUDP 用 forward 的 UDP 桥接转发。
-// serveUDP forwards via the forward UDP bridge.
-func (g *Gateway) serveUDP(ctx context.Context, uc *net.UDPConn, upstream string) {
-	defer g.wg.Done()
-	bridge, err := forward.NewUDPBridge(uc, upstream)
-	if err != nil {
-		g.logger.Printf("gateway: udp bridge: %v", err)
-		return
-	}
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = bridge.Close()
-		case <-done:
-		}
-	}()
-	_ = bridge.Start()
-	close(done)
-}
-
-// closeAll 关闭全部监听。
-// closeAll closes every listener.
-func (g *Gateway) closeAll() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.closed {
-		return
-	}
-	g.closed = true
-	for _, ln := range g.lns {
-		_ = ln.Close()
-	}
-	for _, uc := range g.udps {
-		_ = uc.Close()
-	}
 }

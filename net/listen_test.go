@@ -1,4 +1,4 @@
-//go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly
+//go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly || windows || aix || solaris
 
 package gnet
 
@@ -142,10 +142,10 @@ func TestListenCloseSemantics(t *testing.T) {
 
 // TestListenBadAddr 覆盖非法地址即刻失败。
 func TestListenBadAddr(t *testing.T) {
-	if _, err := Listen("999.999.999.999:1"); err == nil {
+	if _, err := Listen("[::invalid]:1"); err == nil {
 		t.Fatal("Listen with invalid IP = nil error")
 	}
-	if _, err := Listen("not-a-host:1"); err == nil {
+	if _, err := Listen("bad:host:1"); err == nil {
 		t.Fatal("Listen with bad host = nil error")
 	}
 }
@@ -198,4 +198,37 @@ func TestListenConcurrent(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+type waitForShutdown struct{ EventHandler }
+
+func (waitForShutdown) OnBoot(s *Server) error {
+	<-s.stopping
+	return nil
+}
+
+// Even if an initialization callback stalls, a timed-out listener releases
+// its bound socket and the serving goroutine terminates.
+func TestListenStartupTimeout(t *testing.T) {
+	var srv *Server
+	ln, err := listenWithTimeout("127.0.0.1:0", 50*time.Millisecond, func(s *Server) {
+		srv = s
+		s.handler = waitForShutdown{s.handler}
+	})
+	if err == nil || ln != nil {
+		t.Fatalf("unexpected result %v %v", ln, err)
+	}
+	select {
+	case <-srv.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve still running after startup timeout")
+	}
+	if srv.Addr() == nil {
+		t.Fatal("listener did not bind")
+	}
+	rebound, err := net.Listen("tcp4", srv.Addr().String())
+	if err != nil {
+		t.Fatalf("listener still bound: %v", err)
+	}
+	_ = rebound.Close()
 }

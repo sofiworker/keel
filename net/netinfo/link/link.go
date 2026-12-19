@@ -3,11 +3,15 @@
 package link
 
 import (
+	"errors"
 	"fmt"
 	"net"
 
 	"github.com/sofiworker/keel/net/netinfo/ethtool"
 )
+
+// ErrNotSupported reports an unavailable interface data source.
+var ErrNotSupported = errors.New("link: not supported on this platform")
 
 // UnknownSpeedMbps 表示无法确定速率时的占位值。
 const UnknownSpeedMbps int64 = -1
@@ -42,7 +46,9 @@ func List() ([]Link, error) {
 		return nil, err
 	}
 	for i := range links {
-		attachEthtool(&links[i])
+		if links[i].Ethtool == nil {
+			attachEthtool(&links[i])
+		}
 	}
 	return links, nil
 }

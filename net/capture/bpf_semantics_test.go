@@ -3,6 +3,7 @@ package capture
 import (
 	"net"
 	"os/exec"
+	"slices"
 	"testing"
 
 	"github.com/sofiworker/keel/net/packet/layers"
@@ -121,5 +122,44 @@ func TestCompileExprSemantics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The packet oracle runs even when tcpdump is absent. Validate both the VM
+// and the raw halfword load used by the kernel for the Ethernet type.
+func TestFilterPacketMatches(t *testing.T) {
+	corpus := buildPackets(t)
+	tests := map[string][]string{
+		"src net 10.0.0.0/8":  {},
+		"dst net 10.0.0.0/8":  {"tcp80", "tcp443", "icmp"},
+		"src portrange 1-100": {},
+		"dst portrange 1-100": {"tcp80", "udp53", "ipv6tcp"},
+		"ip":                  {"tcp80", "tcp443", "udp53", "icmp"},
+		"arp":                 {"arp"}, "ip6": {"ipv6tcp"},
+		"tcp":         {"tcp80", "tcp443", "ipv6tcp"},
+		"ip6 and tcp": {"ipv6tcp"}, "icmp": {"icmp"},
+		"udp dst port 53": {"udp53"}, "tcp port 80": {"tcp80"},
+		"port 22": {"ipv6tcp"}, "src port 12345": {"tcp80", "tcp443"},
+		"portrange 1-100":                 {"tcp80", "udp53", "ipv6tcp"},
+		"host 192.168.1.1 and tcp":        {"tcp80", "tcp443"},
+		"net 10.0.0.0/24 or host 8.8.8.8": {"tcp80", "tcp443", "udp53", "icmp"},
+		"not (tcp or udp)":                {"icmp", "arp"},
+		"tcp and not port 80":             {"tcp443", "ipv6tcp"},
+		"not (port 53 and udp) and ip":    {"tcp80", "tcp443", "icmp"},
+	}
+	for expr, accepted := range tests {
+		program, err := CompileExpr(expr, LinkTypeEN10MB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := bpf.Assemble(program)
+		if err != nil || len(raw) == 0 || raw[0].Op != 0x28 {
+			t.Fatalf("%s: first instruction or assembly error: %v", expr, err)
+		}
+		for name, packet := range corpus {
+			if got := runFilter(t, program, packet); got != slices.Contains(accepted, name) {
+				t.Errorf("%s matched %s = %v", expr, name, got)
+			}
+		}
 	}
 }

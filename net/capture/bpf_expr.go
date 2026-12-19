@@ -45,7 +45,7 @@ func CompileExpr(expr string, linkType int) ([]bpf.Instruction, error) {
 	if p.peek().kind != "eof" {
 		return nil, fmt.Errorf("capture: unexpected token %q", p.peek().text)
 	}
-	return compile(node), nil
+	return compile(node)
 }
 
 // ---- 词法 ----
@@ -101,6 +101,9 @@ func tokenize(s string) ([]token, error) {
 			j := i
 			for j < len(s) && isIdentChar(s[j]) {
 				j++
+			}
+			if j == i {
+				return nil, fmt.Errorf("capture: invalid character %q at offset %d", c, i)
 			}
 			toks = append(toks, token{kind: "ident", text: s[i:j]})
 			i = j
@@ -191,12 +194,13 @@ func (p hostPred) emit(b *builder) {
 }
 
 type netPred struct {
-	ip   net.IP
-	mask net.IPMask
+	src, dst bool
+	ip       net.IP
+	mask     net.IPMask
 }
 
 func (p netPred) emit(b *builder) {
-	b.emitTemplate(netTemplate(ipU32(p.ip), maskU32(p.mask)))
+	b.emitTemplate(p.template())
 }
 
 type portPred struct {
@@ -208,7 +212,7 @@ type portPred struct {
 func (p portPred) emit(b *builder) {
 	switch {
 	case p.rng:
-		b.emitTemplate(portrangeTemplate(p.lo, p.hi))
+		b.emitTemplate(p.rangeTemplate())
 	case p.src && !p.dst:
 		b.emitTemplate(srcPortTemplate(p.lo))
 	case p.dst && !p.src:
@@ -314,7 +318,11 @@ func (p *parser) parseAtom() (predicate, error) {
 	if t.kind != "ident" {
 		return nil, fmt.Errorf("capture: unexpected token %q", t.text)
 	}
-	switch kw := strings.ToLower(t.text); kw {
+	kw := strings.ToLower(t.text)
+	if (src || dst) && kw != "port" && kw != "portrange" && kw != "net" && kw != "host" {
+		return nil, fmt.Errorf("capture: direction unsupported for %q", kw)
+	}
+	switch kw {
 	case "tcp":
 		p.next()
 		return newTmpl(tcpTemplate), nil
@@ -342,7 +350,7 @@ func (p *parser) parseAtom() (predicate, error) {
 		return hostPred{src: src, dst: dst, ip: ip}, nil
 	case "net":
 		p.next()
-		return p.parseNet()
+		return p.parseNet(src, dst)
 	case "port", "portrange":
 		p.next()
 		rng := kw == "portrange"
@@ -361,6 +369,9 @@ func (p *parser) parseAtom() (predicate, error) {
 			}
 			hi = n2.num
 		}
+		if hi > 65535 || lo > hi {
+			return nil, fmt.Errorf("capture: invalid port range %d-%d", lo, hi)
+		}
 		return portPred{src: src, dst: dst, rng: rng, lo: lo, hi: hi}, nil
 	}
 	return nil, fmt.Errorf("capture: unknown keyword %q", t.text)
@@ -374,7 +385,7 @@ func (p *parser) parseIP() (net.IP, error) {
 	return t.ip, nil
 }
 
-func (p *parser) parseNet() (predicate, error) {
+func (p *parser) parseNet(src, dst bool) (predicate, error) {
 	ipTok, err := p.expect("ip")
 	if err != nil {
 		return nil, err
@@ -398,7 +409,7 @@ func (p *parser) parseNet() (predicate, error) {
 		}
 		mask = net.CIDRMask(int(n.num), 32)
 	}
-	return netPred{ip: ip.Mask(mask), mask: mask}, nil
+	return netPred{ip: ip.Mask(mask), mask: mask, src: src, dst: dst}, nil
 }
 
 // ---- 代码生成 ----
@@ -412,9 +423,10 @@ type fixup func(b *builder, target int)
 // builder collects instructions and accept/reject fixups (libpcap block
 // model).
 type builder struct {
-	insns []bpf.Instruction
-	accF  []fixup
-	rejF  []fixup
+	insns        []bpf.Instruction
+	accF         []fixup
+	rejF         []fixup
+	jumpOverflow bool
 }
 
 // emitTemplate 复制模板；模板内两条 ret 位置接到当前 accept/reject 分支。
@@ -432,6 +444,10 @@ func (b *builder) emitTemplate(insns []bpf.Instruction, accRet, rejRet int) {
 	accIdx := base + accRet
 	b.accF = append(b.accF, func(bb *builder, t int) {
 		j := bb.insns[accIdx].(bpf.JumpIf)
+		if t-accIdx-1 > 255 {
+			bb.jumpOverflow = true
+			return
+		}
 		j.SkipTrue = uint8(t - accIdx - 1)
 		j.SkipFalse = j.SkipTrue
 		bb.insns[accIdx] = j
@@ -440,6 +456,10 @@ func (b *builder) emitTemplate(insns []bpf.Instruction, accRet, rejRet int) {
 	rejIdx := base + rejRet
 	b.rejF = append(b.rejF, func(bb *builder, t int) {
 		j := bb.insns[rejIdx].(bpf.JumpIf)
+		if t-rejIdx-1 > 255 {
+			bb.jumpOverflow = true
+			return
+		}
 		j.SkipTrue = uint8(t - rejIdx - 1)
 		j.SkipFalse = j.SkipTrue
 		bb.insns[rejIdx] = j
@@ -489,7 +509,7 @@ func (b *builder) emitNot(inner predicate) {
 	markA, markR := len(b.accF), len(b.rejF)
 	inner.emit(b)
 	innerAcc := b.accF[markA:]
-	innerRej := b.rejF[markR:]
+	innerRej := append([]fixup(nil), b.rejF[markR:]...)
 	b.accF = b.accF[:markA]
 	b.rejF = b.rejF[:markR]
 	b.rejF = append(b.rejF, innerAcc...)
@@ -514,12 +534,12 @@ func templateOf(p predicate) []bpf.Instruction {
 		i, _, _ := hostTemplate(ipU32(t.ip))
 		return i
 	case netPred:
-		i, _, _ := netTemplate(ipU32(t.ip), maskU32(t.mask))
+		i, _, _ := t.template()
 		return i
 	case portPred:
 		switch {
 		case t.rng:
-			i, _, _ := portrangeTemplate(t.lo, t.hi)
+			i, _, _ := t.rangeTemplate()
 			return i
 		case t.src && !t.dst:
 			i, _, _ := srcPortTemplate(t.lo)
@@ -540,9 +560,9 @@ func templateOf(p predicate) []bpf.Instruction {
 //
 // compile resolves all fixups and produces the final program. A top-level
 // single template is returned byte-exactly, matching tcpdump -dd.
-func compile(root predicate) []bpf.Instruction {
+func compile(root predicate) ([]bpf.Instruction, error) {
 	if ins := templateOf(root); ins != nil {
-		return ins
+		return ins, nil
 	}
 	b := &builder{}
 	root.emit(b)
@@ -556,7 +576,10 @@ func compile(root predicate) []bpf.Instruction {
 	for _, f := range b.rejF {
 		f(b, rejIdx)
 	}
-	return b.insns
+	if b.jumpOverflow {
+		return nil, fmt.Errorf("capture: BPF branch exceeds 255 instructions")
+	}
+	return b.insns, nil
 }
 
 // ---- libpcap 指令模板（与 tcpdump -dd 逐字节一致） ----
@@ -571,7 +594,7 @@ func maskU32(m net.IPMask) uint32 { return ipU32(net.IP(m)) }
 // arpTemplate 生成 ethertype 单值检查（arp/ip/ip6 共用）。
 func arpTemplate(etherType uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: etherType, SkipTrue: 0, SkipFalse: 1},
 		bpf.RetConstant{Val: 0x40000},
 		bpf.RetConstant{Val: 0},
@@ -580,7 +603,7 @@ func arpTemplate(etherType uint32) ([]bpf.Instruction, int, int) {
 
 func icmpTemplate() ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 3},
 		bpf.LoadAbsolute{Size: 1, Off: 23},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 1, SkipTrue: 0, SkipFalse: 1},
@@ -594,7 +617,7 @@ func udpTemplate() ([]bpf.Instruction, int, int) { return protoTemplate(17) }
 
 func protoTemplate(proto uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 2},
 		bpf.LoadAbsolute{Size: 1, Off: 23},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: proto, SkipTrue: 6, SkipFalse: 7},
@@ -611,7 +634,7 @@ func protoTemplate(proto uint32) ([]bpf.Instruction, int, int) {
 
 func hostTemplate(ip uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 4},
 		bpf.LoadAbsolute{Size: 4, Off: 26},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: ip, SkipTrue: 8, SkipFalse: 0},
@@ -630,7 +653,7 @@ func hostTemplate(ip uint32) ([]bpf.Instruction, int, int) {
 
 func srcHostTemplate(ip uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 2},
 		bpf.LoadAbsolute{Size: 4, Off: 26},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: ip, SkipTrue: 4, SkipFalse: 5},
@@ -645,7 +668,7 @@ func srcHostTemplate(ip uint32) ([]bpf.Instruction, int, int) {
 
 func dstHostTemplate(ip uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 2},
 		bpf.LoadAbsolute{Size: 4, Off: 30},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: ip, SkipTrue: 4, SkipFalse: 5},
@@ -660,7 +683,7 @@ func dstHostTemplate(ip uint32) ([]bpf.Instruction, int, int) {
 
 func netTemplate(netv, mask uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 6},
 		bpf.LoadAbsolute{Size: 4, Off: 26},
 		bpf.ALUOpConstant{Op: bpf.ALUOpAnd, Val: mask},
@@ -683,22 +706,22 @@ func netTemplate(netv, mask uint32) ([]bpf.Instruction, int, int) {
 
 func portTemplate(port uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x86dd, SkipTrue: 0, SkipFalse: 8},
 		bpf.LoadAbsolute{Size: 1, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 17},
-		bpf.LoadAbsolute{Size: 4, Off: 54},
+		bpf.LoadAbsolute{Size: 2, Off: 54},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: port, SkipTrue: 14, SkipFalse: 0},
-		bpf.LoadAbsolute{Size: 4, Off: 56},
+		bpf.LoadAbsolute{Size: 2, Off: 56},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: port, SkipTrue: 12, SkipFalse: 13},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 12},
 		bpf.LoadAbsolute{Size: 1, Off: 23},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 8},
-		bpf.LoadAbsolute{Size: 4, Off: 20},
+		bpf.LoadAbsolute{Size: 2, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpBitsSet, Val: 0x1fff, SkipTrue: 6, SkipFalse: 0},
 		bpf.LoadMemShift{Off: 14},
 		bpf.LoadIndirect{Size: 2, Off: 14},
@@ -712,20 +735,20 @@ func portTemplate(port uint32) ([]bpf.Instruction, int, int) {
 
 func srcPortTemplate(port uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x86dd, SkipTrue: 0, SkipFalse: 6},
 		bpf.LoadAbsolute{Size: 1, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 13},
-		bpf.LoadAbsolute{Size: 4, Off: 54},
+		bpf.LoadAbsolute{Size: 2, Off: 54},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: port, SkipTrue: 10, SkipFalse: 11},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 10},
 		bpf.LoadAbsolute{Size: 1, Off: 23},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 6},
-		bpf.LoadAbsolute{Size: 4, Off: 20},
+		bpf.LoadAbsolute{Size: 2, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpBitsSet, Val: 0x1fff, SkipTrue: 4, SkipFalse: 0},
 		bpf.LoadMemShift{Off: 14},
 		bpf.LoadIndirect{Size: 2, Off: 14},
@@ -737,20 +760,20 @@ func srcPortTemplate(port uint32) ([]bpf.Instruction, int, int) {
 
 func dstPortTemplate(port uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x86dd, SkipTrue: 0, SkipFalse: 6},
 		bpf.LoadAbsolute{Size: 1, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 13},
-		bpf.LoadAbsolute{Size: 4, Off: 56},
+		bpf.LoadAbsolute{Size: 2, Off: 56},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: port, SkipTrue: 10, SkipFalse: 11},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 10},
 		bpf.LoadAbsolute{Size: 1, Off: 23},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 6},
-		bpf.LoadAbsolute{Size: 4, Off: 20},
+		bpf.LoadAbsolute{Size: 2, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpBitsSet, Val: 0x1fff, SkipTrue: 4, SkipFalse: 0},
 		bpf.LoadMemShift{Off: 14},
 		bpf.LoadIndirect{Size: 2, Off: 16},
@@ -762,23 +785,23 @@ func dstPortTemplate(port uint32) ([]bpf.Instruction, int, int) {
 
 func portrangeTemplate(lo, hi uint32) ([]bpf.Instruction, int, int) {
 	return []bpf.Instruction{
-		bpf.LoadAbsolute{Size: 4, Off: 12},
+		bpf.LoadAbsolute{Size: 2, Off: 12},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x86dd, SkipTrue: 0, SkipFalse: 9},
 		bpf.LoadAbsolute{Size: 1, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 20},
-		bpf.LoadAbsolute{Size: 4, Off: 54},
+		bpf.LoadAbsolute{Size: 2, Off: 54},
 		bpf.JumpIf{Cond: bpf.JumpGreaterOrEqual, Val: lo, SkipTrue: 0, SkipFalse: 1},
 		bpf.JumpIf{Cond: bpf.JumpGreaterThan, Val: hi, SkipTrue: 0, SkipFalse: 16},
-		bpf.LoadAbsolute{Size: 4, Off: 56},
+		bpf.LoadAbsolute{Size: 2, Off: 56},
 		bpf.JumpIf{Cond: bpf.JumpGreaterOrEqual, Val: lo, SkipTrue: 13, SkipFalse: 15},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipTrue: 0, SkipFalse: 14},
 		bpf.LoadAbsolute{Size: 1, Off: 23},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x84, SkipTrue: 2, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1, SkipFalse: 0},
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipTrue: 0, SkipFalse: 10},
-		bpf.LoadAbsolute{Size: 4, Off: 20},
+		bpf.LoadAbsolute{Size: 2, Off: 20},
 		bpf.JumpIf{Cond: bpf.JumpBitsSet, Val: 0x1fff, SkipTrue: 8, SkipFalse: 0},
 		bpf.LoadMemShift{Off: 14},
 		bpf.LoadIndirect{Size: 2, Off: 14},
@@ -790,4 +813,60 @@ func portrangeTemplate(lo, hi uint32) ([]bpf.Instruction, int, int) {
 		bpf.RetConstant{Val: 0x40000},
 		bpf.RetConstant{Val: 0},
 	}, 25, 26
+}
+
+func (p netPred) template() ([]bpf.Instruction, int, int) {
+	network, mask := ipU32(p.ip), maskU32(p.mask)
+	if !p.src && !p.dst {
+		return netTemplate(network, mask)
+	}
+	ipOff, arpOff := uint32(26), uint32(28)
+	if p.dst {
+		ipOff, arpOff = 30, 38
+	}
+	return []bpf.Instruction{
+		bpf.LoadAbsolute{Size: 2, Off: 12},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipFalse: 3},
+		bpf.LoadAbsolute{Size: 4, Off: ipOff},
+		bpf.ALUOpConstant{Op: bpf.ALUOpAnd, Val: mask},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: network, SkipTrue: 5, SkipFalse: 6},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0806, SkipTrue: 1},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x8035, SkipFalse: 4},
+		bpf.LoadAbsolute{Size: 4, Off: arpOff},
+		bpf.ALUOpConstant{Op: bpf.ALUOpAnd, Val: mask},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: network, SkipFalse: 1},
+		bpf.RetConstant{Val: 0x40000}, bpf.RetConstant{},
+	}, 10, 11
+}
+
+func (p portPred) rangeTemplate() ([]bpf.Instruction, int, int) {
+	if !p.src && !p.dst {
+		return portrangeTemplate(p.lo, p.hi)
+	}
+	v4Off, v6Off := uint32(14), uint32(54)
+	if p.dst {
+		v4Off, v6Off = 16, 56
+	}
+	return []bpf.Instruction{
+		bpf.LoadAbsolute{Size: 2, Off: 12},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x86dd, SkipFalse: 6},
+		bpf.LoadAbsolute{Size: 1, Off: 20},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 132, SkipTrue: 2},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipFalse: 14},
+		bpf.LoadAbsolute{Size: 2, Off: v6Off},
+		bpf.JumpIf{Cond: bpf.JumpGreaterOrEqual, Val: p.lo, SkipTrue: 10, SkipFalse: 12},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0x0800, SkipFalse: 11},
+		bpf.LoadAbsolute{Size: 1, Off: 23},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 132, SkipTrue: 2},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 6, SkipTrue: 1},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 17, SkipFalse: 7},
+		bpf.LoadAbsolute{Size: 2, Off: 20},
+		bpf.JumpIf{Cond: bpf.JumpBitsSet, Val: 0x1fff, SkipTrue: 5},
+		bpf.LoadMemShift{Off: 14},
+		bpf.LoadIndirect{Size: 2, Off: v4Off},
+		bpf.JumpIf{Cond: bpf.JumpGreaterOrEqual, Val: p.lo, SkipFalse: 2},
+		bpf.JumpIf{Cond: bpf.JumpGreaterThan, Val: p.hi, SkipTrue: 1},
+		bpf.RetConstant{Val: 0x40000}, bpf.RetConstant{},
+	}, 19, 20
 }

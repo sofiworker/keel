@@ -37,6 +37,10 @@ func WithSnapLen(snap int) func(*Config) {
 // WithFilterRaw 直接设置原始 BPF。
 func WithFilterRaw(raw []byte) func(*Config) {
 	return func(c *Config) {
+		if len(raw)%8 != 0 {
+			c.invalidRaw = true
+			return
+		}
 		c.Filter.Raw = append(c.Filter.Raw, bytesToRaw(raw)...)
 	}
 }
@@ -49,11 +53,10 @@ func WithFilterInstructions(instructions []bpf.Instruction) func(*Config) {
 }
 
 // WithExpr 用 tcpdump 表达式设置过滤器（如 "tcp port 80"），
-// New 时编译为 BPF 指令。仅支持 EN10MB 链路类型。
+// New 时按以太网或 DLT_NULL 回环设备编译 BPF 指令。
 //
 // WithExpr sets the filter from a tcpdump expression (e.g. "tcp port 80"),
-// compiled into BPF instructions by New. Only EN10MB link types are
-// supported.
+// compiled by New for Ethernet and DLT_NULL loopback devices.
 func WithExpr(expr string) func(*Config) {
 	return func(c *Config) { c.expr = expr }
 }

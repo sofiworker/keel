@@ -1,14 +1,8 @@
 package netinfo
 
-import (
-	"runtime"
-	"testing"
-)
+import "testing"
 
 func TestInterfacesShape(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("netinfo integration test requires linux")
-	}
 	ifaces, err := Interfaces()
 	if err != nil {
 		t.Fatalf("Interfaces failed: %v", err)

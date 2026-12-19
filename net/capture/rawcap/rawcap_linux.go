@@ -179,8 +179,11 @@ func (h *LinuxHandle) RawHandle() (interface{}, error) {
 
 func (h *LinuxHandle) Stats() *Stats {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	stats := h.stats
-	h.mu.Unlock()
+	if h.closed {
+		return &stats
+	}
 	if tp, err := unix.GetsockoptTpacketStats(h.fd, unix.SOL_PACKET, unix.PACKET_STATISTICS); err == nil {
 		stats.PacketsReceived = uint64(tp.Packets)
 		stats.PacketsDropped = uint64(tp.Drops)
@@ -257,12 +260,16 @@ func (h *LinuxHandle) enableTPacketV3() error {
 func (h *LinuxHandle) readTPacket() (*Packet, error) {
 	r := h.ring
 	for {
-		if h.isClosed() {
+		// All ring pointers are valid only under mu. Release the lock while
+		// polling and after returning ownership of completed blocks.
+		h.mu.Lock()
+		if h.closed {
+			h.mu.Unlock()
 			return nil, ErrHandleClosed
 		}
-		// 确保存在包含数据的 block；ensure the block has data.
 		if r.blockHeader == nil || r.pktOffset == 0 || r.pktOffset >= uint32(r.blockSize) {
 			if err := h.nextBlock(); err != nil {
+				h.mu.Unlock()
 				if err == unix.EAGAIN {
 					// 无数据：poll 等待（尊重 cfg.Timeout，0 则阻塞），
 					// 避免忙等。
@@ -275,20 +282,14 @@ func (h *LinuxHandle) readTPacket() (*Packet, error) {
 			}
 		}
 
-		// 包数据提取与 Close 的 munmap 互斥：持锁读取并复制。
-		h.mu.Lock()
-		if h.closed {
-			h.mu.Unlock()
-			return nil, ErrHandleClosed
-		}
 		// block 内的包指针；packet pointer within the block.
 		blockStart := r.blockIdx * r.blockSize
 		pktHdr := (*unix.Tpacket3Hdr)(unsafe.Add(unsafe.Pointer(&r.data[blockStart]), uintptr(r.pktOffset)))
 
 		if pktHdr.Status&unix.TP_STATUS_USER == 0 {
 			// 不应发生，重试；should not happen, retry.
-			h.mu.Unlock()
 			r.blockHeader = nil
+			h.mu.Unlock()
 			continue
 		}
 
@@ -304,20 +305,18 @@ func (h *LinuxHandle) readTPacket() (*Packet, error) {
 			h.mu.Unlock()
 			continue
 		}
-		payload := make([]byte, pktHdr.Snaplen)
-		copy(payload, r.data[start:end])
-		h.mu.Unlock()
+		captured := min(int(pktHdr.Snaplen), h.cfg.SnapLen)
+		payload := make([]byte, captured)
+		copy(payload, r.data[start:start+captured])
 
 		ts := time.Unix(int64(pktHdr.Sec), int64(pktHdr.Nsec)).UTC()
 		info := &PacketInfo{
 			Timestamp:      ts,
-			CaptureLength:  int(pktHdr.Snaplen),
+			CaptureLength:  len(payload),
 			Length:         int(pktHdr.Len),
 			InterfaceIndex: h.iface.Index,
 		}
-		h.mu.Lock()
 		h.stats.PacketsReceived++
-		h.mu.Unlock()
 
 		// 移动到 block 中的下一个包；move to the next packet in the block.
 		if pktHdr.Next_offset == 0 {
@@ -333,6 +332,7 @@ func (h *LinuxHandle) readTPacket() (*Packet, error) {
 			r.pktCount = 0
 			r.blockIdx = (r.blockIdx + 1) % r.blockNum
 		}
+		h.mu.Unlock()
 
 		return &Packet{
 			Data: payload,

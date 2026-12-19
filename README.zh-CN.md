@@ -17,7 +17,7 @@ Keel 意为船的「龙骨」；各包职责独立，可以按需组合。
 | 领域 | 内容 | 文档 |
 | --- | --- | --- |
 | HTTP | 服务端、客户端、共享线格式、追踪与指标中间件 | [HTTP 服务端](docs/zh-CN/http.md)、[客户端](docs/zh-CN/http-client.md) |
-| 网络 | Reactor、抓包、pcap/pcapng、分帧、多路复用与转发 | [网络](docs/zh-CN/networking.md)、[平台支持](docs/zh-CN/platform-support.md) |
+| 网络 | TCP Reactor、BPF 抓包与注入、pcap/pcapng、分帧、多路复用、TUN 路由与端口转发 | [网络](docs/zh-CN/networking.md)、[平台支持](docs/zh-CN/platform-support.md) |
 | 工具 | 缓存、配置、压缩、加解密、错误、日志、重试与反射 | [包使用指南](docs/zh-CN/README.md#包使用指南) |
 | 基础设施 | DNS、服务发现、负载均衡与 SQL | [DNS](docs/zh-CN/dns.md)、[服务发现](docs/zh-CN/discovery.md)、[SQL](docs/zh-CN/sql.md) |
 | 可观测性 | 后端无关的追踪与指标接口，4 个可选后端模块 | [可观测性](docs/zh-CN/telemetry.md) |
@@ -52,7 +52,9 @@ import (
 
 [使用说明](docs/zh-CN/usage.md)提供完整可运行的 HTTP 和内存缓存示例。
 
-从 `github.com/sofiworker/keel/net/gateway/forward` 导入 UDP 转发包。
+从 `github.com/sofiworker/keel/net/gateway/forward` 导入 UDP 转发包，
+调用 `forward.NewUDPBridge` 时传入本地 UDP 套接字和上游地址。
+关闭桥接或本地套接字后，桥接会释放活动会话，`Start` 随之返回。
 
 用 `agent.New(generate, options...)` 创建 Agent，再调用
 `a.Run(ctx, next, dispatch)`。输入源提供用户消息和工具结果，分发函数
@@ -68,7 +70,7 @@ import (
 | [使用说明](docs/zh-CN/usage.md) | 完整示例与生命周期约定 |
 | [架构](docs/zh-CN/architecture.md) | 包职责与依赖边界 |
 | [迁移指南](docs/zh-CN/migration.md) | 网络包路径、gk 及旧的 g 前缀导入路径迁移 |
-| [平台支持](docs/zh-CN/platform-support.md) | 网络后端、权限与 Windows Npcap |
+| [平台支持](docs/zh-CN/platform-support.md) | 网络后端、权限、Npcap 和 Wintun |
 | [开发说明](docs/zh-CN/development.md) | 目录、状态、检查项与文档约定 |
 | [发布流程](docs/zh-CN/release.md) | 5 个模块的版本与发布顺序 |
 | [变更记录](CHANGELOG.md) | 已记录的破坏性变更 |

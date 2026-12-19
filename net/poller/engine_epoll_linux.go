@@ -5,17 +5,16 @@ package poller
 import (
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
 
-// epollEngine 是 Linux epoll 后端：边沿触发 + EPOLLRDHUP，
+// epollEngine 是 Linux epoll 后端：水平触发 + EPOLLRDHUP，
 // 跨 goroutine 唤醒用 eventfd 等价物（pipe2）。
 //
-// epollEngine is the Linux epoll backend: edge-triggered with EPOLLRDHUP,
+// epollEngine is the Linux epoll backend: level-triggered with EPOLLRDHUP,
 // cross-goroutine wakeups use a pipe2 self-pipe.
 type epollEngine struct {
 	epfd  int
@@ -29,7 +28,7 @@ type epollEngine struct {
 	tasks   []func()
 	closed  bool
 
-	polling atomic.Bool
+	polling bool
 }
 
 // NewEngine 创建 Linux epoll 引擎。
@@ -165,9 +164,23 @@ func (ent *entry) events() uint32 {
 // Poll 阻塞循环分发事件，Close 后退出。
 // Poll blocks dispatching events until Close.
 func (e *epollEngine) Poll() error {
-	e.polling.Store(true)
-	defer e.polling.Store(false)
-	defer e.closeFds()
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return nil
+	}
+	if e.polling {
+		e.mu.Unlock()
+		return syscall.EBUSY
+	}
+	e.polling = true
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		e.closed = true
+		e.closeFds()
+		e.mu.Unlock()
+	}()
 
 	events := make([]unix.EpollEvent, 128)
 	for {
@@ -239,11 +252,13 @@ func (e *epollEngine) dispatchOne(evt *unix.EpollEvent) bool {
 		return closed
 	}
 	e.mu.Lock()
-	ent := e.entries[fd]
-	e.mu.Unlock()
-	if ent == nil {
+	current := e.entries[fd]
+	if current == nil || e.closed {
+		e.mu.Unlock()
 		return false
 	}
+	ent := *current
+	e.mu.Unlock()
 	flags := evt.Events
 	ev := Event{
 		FD:       fd,
@@ -265,9 +280,10 @@ func (e *epollEngine) onWake(ev Event) {}
 // drainWake 排空自管道中待处理的唤醒字节。
 // drainWake drains pending wake bytes from the self-pipe.
 func (e *epollEngine) drainWake() {
-	buf := make([]byte, 64)
+	var buf [128]byte
 	for {
-		if _, err := unix.Read(e.wakeR, buf); err == unix.EAGAIN {
+		n, err := unix.Read(e.wakeR, buf[:])
+		if err != syscall.EINTR && (err != nil || n == 0) {
 			return
 		}
 	}
@@ -277,17 +293,15 @@ func (e *epollEngine) drainWake() {
 // Wake posts a task to the Poll goroutine.
 func (e *epollEngine) Wake(fn func()) error {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.closed {
-		e.mu.Unlock()
 		return ErrClosed
 	}
-	e.tasks = append(e.tasks, fn)
-	e.mu.Unlock()
-	// 唤醒字节写满时 EAGAIN 即可：已有待处理字节会触发 Poll。
-	// EAGAIN on a full pipe is fine: a pending byte already triggers Poll.
-	_, err := unix.Write(e.wakeW, []byte{1})
-	if err != nil && err != unix.EAGAIN {
+	if err := signalPipe(e.wakeW); err != nil {
 		return err
+	}
+	if fn != nil {
+		e.tasks = append(e.tasks, fn)
 	}
 	return nil
 }
@@ -296,22 +310,23 @@ func (e *epollEngine) Wake(fn func()) error {
 // Close requests Poll to stop; fds are released after Poll exits.
 func (e *epollEngine) Close() error {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.closed {
-		e.mu.Unlock()
 		return nil
 	}
 	e.closed = true
-	e.mu.Unlock()
-	_, _ = unix.Write(e.wakeW, []byte{1})
-	if !e.polling.Load() {
+	if !e.polling {
 		e.closeFds()
+		return nil
 	}
-	return nil
+	return signalPipe(e.wakeW)
 }
 
 // closeFds 释放 epoll fd 与自管道；须在 Poll 退出后调用。
 // closeFds releases the epoll fd and self-pipe; must be called after Poll exits.
 func (e *epollEngine) closeFds() {
+	e.entries = nil
+	e.tasks = nil
 	unix.Close(e.epfd)
 	unix.Close(e.wakeR)
 	unix.Close(e.wakeW)

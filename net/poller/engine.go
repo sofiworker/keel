@@ -93,11 +93,10 @@ type Result struct {
 	Err error
 }
 
-// CompletionEngine 是 completion 引擎（io_uring 旁路，M5 落地）。
-// 与 EventEngine 并行演进，互不依赖。
-//
-// CompletionEngine is the completion engine (io_uring sidecar, planned in M5).
-// It evolves in parallel with EventEngine and neither depends on the other.
+// CompletionEngine 提交异步读写，回调前调用方须保持缓冲区有效。
+// CompletionEngine queues asynchronous reads and writes. Keep the buffer and
+// descriptor valid until completion. Callbacks run serially and must not block
+// or call Close synchronously. OpTimeout is an immediate no-op.
 type CompletionEngine interface {
 	Submit(op Op, cb func(Result)) (uint64, error)
 	Cancel(id uint64) error
@@ -121,28 +120,4 @@ type engineConfig struct {
 // WithPollInterval sets the Poll wait mode (see engineConfig.pollInterval).
 func WithPollInterval(d time.Duration) EngineOption {
 	return func(c *engineConfig) { c.pollInterval = d }
-}
-
-// entry 是单个 fd 的注册项；读写兴趣与处理器独立。
-// entry is one registered fd; read and write interests/handlers are independent.
-type entry struct {
-	fd     int
-	read   bool
-	write  bool
-	readH  Handler
-	writeH Handler
-}
-
-// dispatch 按事件类型分发到对应处理器。
-// dispatch routes the event to the matching handlers.
-func (e *entry) dispatch(ev Event) {
-	if ev.Hup || ev.Err != nil {
-		ev.Readable, ev.Writable = true, true
-	}
-	if ev.Readable && e.readH != nil {
-		e.readH(ev)
-	}
-	if ev.Writable && e.writeH != nil {
-		e.writeH(ev)
-	}
 }

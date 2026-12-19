@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,5 +78,54 @@ func TestCaptureRunWithStub(t *testing.T) {
 	}
 	if buf.Len() == 0 {
 		t.Fatalf("expected output data written")
+	}
+}
+
+type blockingHandle struct {
+	stubHandle
+	started chan struct{}
+	done    chan struct{}
+	closes  atomic.Int32
+}
+
+func (h *blockingHandle) ReadPacket() (*rawcap.Packet, error) {
+	close(h.started)
+	<-h.done
+	return nil, rawcap.ErrHandleClosed
+}
+func (h *blockingHandle) Close() error {
+	if h.closes.Add(1) == 1 {
+		close(h.done)
+	}
+	return nil
+}
+
+func TestCaptureConcurrentClose(t *testing.T) {
+	h := &blockingHandle{started: make(chan struct{}), done: make(chan struct{})}
+	c := &Capture{sources: []source{{handle: h}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	run := make(chan error, 1)
+	go func() { run <- c.Run(ctx) }()
+	select {
+	case <-h.started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if err := c.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	cancel()
+	wg.Wait()
+	if err := <-run; err != nil {
+		t.Fatal(err)
+	}
+	if got := h.closes.Load(); got != 1 {
+		t.Fatalf("closed handle %d times", got)
 	}
 }

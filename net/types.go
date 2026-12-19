@@ -1,11 +1,6 @@
-// Package gnet 是 Keel 的事件驱动网络底座：基于 gpoller 的 reactor 服务器
-// 与协议识别入口。M1 提供单引擎单循环的 fd 引擎模式（Linux epoll /
-// BSD kqueue）；Windows 的 netpoller 接入路径见重构 spec §7（M5）。
-//
-// Package gnet is the Keel event-driven networking foundation: a gpoller-based
-// reactor server plus protocol detection entry points. M1 ships the fd-engine
-// mode (Linux epoll / BSD kqueue, single engine single loop); the Windows
-// netpoller path is planned in M5 (see the redesign spec, §7).
+// Package gnet 提供事件驱动的 TCP 服务器和协议识别。
+// Package gnet provides a TCP reactor and protocol detection. It uses epoll
+// on Linux, kqueue on BSD and macOS, and Go's netpoller elsewhere.
 package gnet
 
 import (
@@ -74,17 +69,17 @@ type Server struct {
 	logger  Logger
 	engine  poller.EventEngine
 
-	conns  sync.Map
-	nextID atomic.Int64
+	conns   sync.Map
+	nextID  atomic.Int64
+	started atomic.Bool
 
 	readBuf []byte
 
 	pollInterval time.Duration // <0 阻塞；0 busy-poll；>0 定时轮询
 
-	addrMu   sync.Mutex
-	addr     net.Addr
-	listenFD int
-	closeLn  func()
+	addrMu  sync.Mutex
+	addr    net.Addr
+	closeLn func()
 
 	stopping chan struct{}
 	stopOnce sync.Once
@@ -96,8 +91,9 @@ type Server struct {
 // ServerOption configures the server.
 type ServerOption func(*Server)
 
-// WithEngine 指定事件引擎；缺省按平台取 gpoller.NewEngine。
-// WithEngine sets the event engine; the default comes from gpoller.NewEngine.
+// WithEngine 指定事件引擎。在标准库网络后端上通过 Wake 分派回调。
+// WithEngine sets the event engine. The stdlib backend dispatches callbacks
+// via Wake when an engine is supplied.
 func WithEngine(e poller.EventEngine) ServerOption {
 	return func(s *Server) { s.engine = e }
 }
@@ -139,11 +135,12 @@ func WithPollInterval(d time.Duration) ServerOption {
 // New creates a server; Serve starts listening.
 func New(h EventHandler, opts ...ServerOption) *Server {
 	s := &Server{
-		handler:  h,
-		logger:   log.Default(),
-		readBuf:  make([]byte, 64*1024),
-		stopping: make(chan struct{}),
-		done:     make(chan struct{}),
+		handler:      h,
+		pollInterval: -1,
+		logger:       log.Default(),
+		readBuf:      make([]byte, 64*1024),
+		stopping:     make(chan struct{}),
+		done:         make(chan struct{}),
 	}
 	for _, o := range opts {
 		o(s)
@@ -157,6 +154,9 @@ func New(h EventHandler, opts ...ServerOption) *Server {
 // Serve listens on addr and blocks until Stop or engine exit. It may only be
 // called once; calling Stop from a callback requires a goroutine.
 func (s *Server) Serve(addr string) error {
+	if !s.started.CompareAndSwap(false, true) {
+		return net.ErrClosed
+	}
 	err := s.serveImpl(addr)
 	s.serveErr = err
 	close(s.done)
@@ -167,22 +167,29 @@ func (s *Server) Serve(addr string) error {
 // Stop gracefully stops the server: no new accepts, all conns closed, Serve
 // returns.
 func (s *Server) Stop(ctx context.Context) error {
-	s.stopOnce.Do(func() {
-		close(s.stopping)
-		if s.closeLn != nil {
-			s.closeLn()
-		}
-		s.closeAllConns()
-		if s.engine != nil {
-			_ = s.engine.Close()
-		}
-	})
+	s.shutdown()
 	select {
 	case <-s.done:
 		return s.serveErr
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func (s *Server) shutdown() {
+	s.stopOnce.Do(func() {
+		close(s.stopping)
+		s.addrMu.Lock()
+		closeLn, engine := s.closeLn, s.engine
+		s.addrMu.Unlock()
+		if closeLn != nil {
+			closeLn()
+		}
+		s.closeAllConns()
+		if engine != nil {
+			_ = engine.Close()
+		}
+	})
 }
 
 // Addr 返回监听地址；Serve 前为 nil。
@@ -213,25 +220,4 @@ func (s *Server) closeAllConns() {
 		}
 		return true
 	})
-}
-
-// tickLoop 周期调用 OnTick；返回值决定下一次间隔。
-// tickLoop calls OnTick periodically; the returned delay sets the next tick.
-func (s *Server) tickLoop() {
-	delay := time.Second
-	for {
-		select {
-		case <-s.stopping:
-			return
-		case <-time.After(delay):
-		}
-		d, action := s.handler.OnTick()
-		if d > 0 {
-			delay = d
-		}
-		if action == ActionShutdown {
-			go func() { _ = s.Stop(context.Background()) }()
-			return
-		}
-	}
 }

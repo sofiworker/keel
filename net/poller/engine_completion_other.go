@@ -1,9 +1,8 @@
-//go:build !linux
+//go:build !linux && !windows && !darwin && !freebsd && !netbsd && !openbsd && !dragonfly && !aix && !solaris
 
 package poller
 
-// NewCompletionEngine 在无 io_uring 的平台返回 ErrNotSupported。
-// NewCompletionEngine returns ErrNotSupported on platforms without io_uring.
+// NewCompletionEngine returns ErrNotSupported on platforms without a backend.
 func NewCompletionEngine() (CompletionEngine, error) {
 	return nil, ErrNotSupported
 }

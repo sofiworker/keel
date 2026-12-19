@@ -22,10 +22,10 @@
 | [`net/stream/actor`](../../net/stream/actor/) | 每条连接由一个 Worker 持有，通过邮箱串行处理消息 |
 | [`net/stream/codec`](../../net/stream/codec/) | 长度字段、分隔符、按行、定长和 HTTP 分帧器 |
 | [`net/stream/mux`](../../net/stream/mux/) | 兼容 yamux 的多路复用、逐流窗口、FIN 半关闭和 Ping 保活 |
-| [`net/gateway`](../../net/gateway/) | TCP/UDP 端口转发、规则路由和协议钩子 |
+| [`net/gateway`](../../net/gateway/) | IPv4/IPv6 TUN 路由、TCP/UDP 端口转发和协议钩子 |
 | [`net/gateway/forward`](../../net/gateway/forward/) | 独立的 TCP 和 UDP 转发桥、半关闭和 splice |
 | [`net/capture`](../../net/capture/) | 实时抓包、经典 BPF 过滤和文件记录 |
-| [`net/capture/rawcap`](../../net/capture/rawcap/) | 通过 AF_PACKET、BSD BPF 或 Npcap 抓取原始报文 |
+| [`net/capture/rawcap`](../../net/capture/rawcap/) | 通过 AF_PACKET、BSD BPF 或 Npcap 收发原始报文 |
 | [`net/capture/pcap`](../../net/capture/pcap/) | 自动识别、读写和过滤 pcap 与 pcapng 文件 |
 | [`net/packet`](../../net/packet/) | 统一报文表示、解析缓存以及网络层和传输层访问 |
 | [`net/packet/layers`](../../net/packet/layers/) | 以太网、ARP、IPv4/IPv6、TCP、UDP、ICMP、DNS 编解码和校验和 |
@@ -40,7 +40,54 @@
 
 `net/stream/` 是分组目录，使用时导入其中的具体子包。操作系统后端、权限和集成测试见[平台支持](platform-support.md)。
 
-Windows 下 `rawcap.OpenLive` 打开失败时返回包含接口名和 Npcap 诊断信息的错误。
+## 抓包、主机网络和网关
+
+### 实时抓包与注入
+
+每次抓包选择一种过滤器来源。`WithExpr` 按以太网或 DLT_NULL 回环格式编译表达式，`WithFilterInstructions` 接收经典 BPF 指令，
+`WithFilterRaw` 接收按大端序编码的 8 字节指令。Linux、BSD 和 Windows 分别通过
+SO_ATTACH_FILTER、BIOCSETF、pcap_setfilter 安装过滤器。安装失败时 `capture.New` 返回错误，
+可用 `errors.Is` 判断后端是否返回 `rawcap.ErrFilterNotSupported`。
+
+`rawcap.OpenLive` 和 `craft.NewAFPacketInjector` 接收 Go 网卡名。Windows 也接受原生 Npcap 设备路径，
+打开失败时返回接口名和 Npcap 诊断。请按设备的链路格式传入数据，Windows 回环设备采用 DLT_NULL。
+使用完注入器后，通过 `io.Closer` 释放设备。DLT_NULL 的文件链路类型为零。
+pcap 和 pcapng 会保留因 snaplen 截断的报文原始长度。
+
+### 网卡与路由管理
+
+`addr.List("")` 列出所有地址，Windows 可传网卡 GUID 或友好名称。添加地址时，
+将主机 IP 写入 `Address.IPNet.IP`，将前缀掩码写入 `Address.IPNet.Mask`，
+并用名称或索引指定网卡。`route.List(0)`、`route.List(4)`、`route.List(6)`
+分别列出全部路由、IPv4 路由和 IPv6 路由。Windows 和 BSD 中只指定网关代表默认路由。
+直连路由和链路本地网关需要指定接口。平台不支持的路由属性可用 `errors.Is(err, route.ErrNotSupported)` 判断。
+
+`netinfo.Connections` 列出 TCP 和 UDP 端点。Windows 的 UDP 表提供本地端点，Linux 还提供 UID 和 inode。
+`ProtoCounters` 使用 `Tcp.ActiveOpens` 等键名，可用项取决于操作系统。Windows 的 IPv6 计数使用
+`Ip6`、`Tcp6`、`Udp6`、`Icmp6` 前缀。
+
+### TUN 三层路由
+
+`gateway.OpenTUN(ctx, name)` 打开 Linux tun 接口、macOS `utunN`、BSD `tunN` 或指定名称的 Wintun 适配器。
+Linux 和 macOS 允许传空字符串自动选名，Windows 在适配器缺失时创建它。接口地址和主机路由需单独配置。
+也可以传入自定义 `gateway.TUN`，每次读写一个完整 IP 数据报，关闭时应唤醒阻塞的读写操作。
+
+```go
+func runRouter(ctx context.Context, left, right gateway.TUN) error {
+    g := gateway.New(nil,
+        gateway.WithTUN(left, netip.MustParsePrefix("192.0.2.0/24"),
+            netip.MustParsePrefix("2001:db8:1::/64")),
+        gateway.WithTUN(right, netip.MustParsePrefix("198.51.100.0/24"),
+            netip.MustParsePrefix("2001:db8:2::/64")),
+    )
+    return g.Run(ctx)
+}
+```
+
+`Run` 接管设备，在启动失败、上下文取消或调用 `Stop` 时关闭它们。至少注册两个名称不同的设备，
+各目的前缀应唯一。网关按最长前缀匹配转发，递减 TTL 或 Hop Limit 并更新 IPv4 头校验和。
+格式错误、跳数耗尽、无匹配路由或出入设备相同的包会被丢弃。每个网关运行一次，
+可同时配置 TCP/UDP 端口转发和 TUN 路由。
 
 ## 抓包文件统一入口
 
@@ -134,7 +181,7 @@ func main() {
 ## 引擎切换
 
 ```go
-// 指定就绪引擎。
+// 指定就绪引擎，Windows reactor 通过 Wake 分派回调。
 s := gnet.New(h, gnet.WithEngine(eng))
 
 // 使用内置 epoll 或 kqueue 的服务器可选择忙轮询。

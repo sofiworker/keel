@@ -10,6 +10,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestFamilyOrAll(t *testing.T) {
+	for family, want := range map[int]int{0: netlink.FAMILY_ALL, 4: netlink.FAMILY_V4, 6: netlink.FAMILY_V6, unix.AF_INET6: unix.AF_INET6} {
+		if got := familyOrAll(family); got != want {
+			t.Errorf("familyOrAll(%d) = %d, want %d", family, got, want)
+		}
+	}
+}
+
 func TestConvertRoutes(t *testing.T) {
 	dst := parseCIDR("10.0.0.0/24")
 	gw := net.ParseIP("10.0.0.1")

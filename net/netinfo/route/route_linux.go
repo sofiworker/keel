@@ -33,8 +33,13 @@ func deleteRoute(r Route) error {
 }
 
 func familyOrAll(fam int) int {
-	if fam == 0 {
+	switch fam {
+	case 0:
 		return netlink.FAMILY_ALL
+	case 4:
+		return netlink.FAMILY_V4
+	case 6:
+		return netlink.FAMILY_V6
 	}
 	return fam
 }

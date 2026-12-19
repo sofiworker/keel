@@ -1,9 +1,15 @@
 package netinfo
 
-import "net"
+import (
+	"errors"
+	"net"
+)
 
-// ConnInfo 是单个连接（来自 /proc/net/tcp{,6} 与 udp{,6}）。
-// ConnInfo is one connection (from /proc/net/tcp{,6} and udp{,6}).
+// ErrNotSupported means the platform lacks this data source.
+var ErrNotSupported = errors.New("netinfo: not supported on this platform")
+
+// ConnInfo 描述 TCP 或 UDP 端点。UID 和 Inode 由 Linux 提供。
+// ConnInfo describes a TCP or UDP endpoint. UID and Inode are Linux fields.
 type ConnInfo struct {
 	Proto      string // tcp / udp
 	LocalIP    net.IP
@@ -15,7 +21,7 @@ type ConnInfo struct {
 	Inode      uint32
 }
 
-// IOCountersStat 是单网卡的收发统计（来自 /proc/net/dev）。
+// IOCountersStat 是单网卡的收发统计。
 // IOCountersStat is one interface's rx/tx counters (from /proc/net/dev).
 type IOCountersStat struct {
 	Name      string

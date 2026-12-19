@@ -4,18 +4,15 @@ package link
 
 import (
 	"fmt"
+	"math"
 	"net"
 
+	"github.com/sofiworker/keel/net/internal/netutil"
 	"github.com/sofiworker/keel/net/netinfo/ethtool"
 	"golang.org/x/sys/windows"
 )
 
-const (
-	mediaConnectStateUnknown      = 0
-	mediaConnectStateDisconnected = 1
-	mediaConnectStateConnecting   = 2
-	mediaConnectStateConnected    = 3
-)
+const mediaConnectStateConnected = 1
 
 func listLinks() ([]Link, error) {
 	ifaces, err := net.Interfaces()
@@ -26,24 +23,17 @@ func listLinks() ([]Link, error) {
 	var links []Link
 	for _, iface := range ifaces {
 		l := Link{
-			Index:           iface.Index,
-			Name:            iface.Name,
-			MTU:             iface.MTU,
-			HardwareAddr:    iface.HardwareAddr,
-			Flags:           iface.Flags,
-			OperState:       "unknown",
-			SpeedMbps:       UnknownSpeedMbps,
-			Duplex:          ethtool.DuplexUnknown,
-			AutoNegotiation: false,
-			LinkDetected:    false,
-			FirmwareVersion: "",
-			DriverVersion:   "",
-			BusInfo:         "",
-			Ethtool:         nil,
-			Driver:          "",
+			Index:        iface.Index,
+			Name:         iface.Name,
+			MTU:          iface.MTU,
+			HardwareAddr: iface.HardwareAddr,
+			Flags:        iface.Flags,
+			OperState:    "unknown",
+			SpeedMbps:    UnknownSpeedMbps,
+			Duplex:       ethtool.DuplexUnknown,
 		}
 
-		if row, err := fetchIfRow(iface.Index); err == nil {
+		if row, err := netutil.InterfaceRow(uint32(iface.Index)); err == nil {
 			l.OperState = operStatusString(row.OperStatus)
 			l.Up = row.OperStatus == windows.IfOperStatusUp
 			l.LinkDetected = row.MediaConnectState == mediaConnectStateConnected
@@ -54,18 +44,11 @@ func listLinks() ([]Link, error) {
 			l.Up = iface.Flags&net.FlagUp != 0
 		}
 
+		attachEthtool(&l)
 		links = append(links, l)
 	}
 
 	return links, nil
-}
-
-func fetchIfRow(index int) (*windows.MibIfRow2, error) {
-	row := windows.MibIfRow2{InterfaceIndex: uint32(index)}
-	if err := windows.GetIfEntry2Ex(windows.MibIfEntryNormal, &row); err != nil {
-		return nil, err
-	}
-	return &row, nil
 }
 
 func operStatusString(status uint32) string {
@@ -90,6 +73,12 @@ func operStatusString(status uint32) string {
 }
 
 func chooseSpeedMbps(rx, tx uint64) int64 {
+	if rx == math.MaxUint64 {
+		rx = 0
+	}
+	if tx == math.MaxUint64 {
+		tx = 0
+	}
 	chosen := rx
 	if tx > chosen {
 		chosen = tx

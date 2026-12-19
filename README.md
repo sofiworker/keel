@@ -18,7 +18,7 @@ A keel is the backbone of a ship; each package supplies a part of an application
 | Area | Content | Documentation |
 | --- | --- | --- |
 | HTTP | Server, client, shared wire format, tracing and metrics middleware | [HTTP server](docs/http.md), [client](docs/http-client.md) |
-| Networking | Reactor, capture, pcap/pcapng, framing, multiplexing and forwarding | [Networking](docs/networking.md), [platform support](docs/platform-support.md) |
+| Networking | TCP reactor, BPF capture and injection, pcap/pcapng, framing, multiplexing, TUN routing and port forwarding | [Networking](docs/networking.md), [platform support](docs/platform-support.md) |
 | Utilities | Cache, configuration, compression, cryptography, errors, logging, retries and reflection | [Package guides](docs/README.md#package-guides) |
 | Infrastructure | DNS, service discovery, load balancing and SQL | [DNS](docs/dns.md), [discovery](docs/discovery.md), [SQL](docs/sql.md) |
 | Telemetry | Backend-neutral tracing and metrics with four optional backend modules | [Telemetry](docs/telemetry.md) |
@@ -56,6 +56,9 @@ import (
 [Usage](docs/usage.md) contains complete runnable HTTP and in-memory cache examples.
 
 For UDP forwarding, import `github.com/sofiworker/keel/net/gateway/forward`.
+Pass a local UDP socket and an upstream address to
+`forward.NewUDPBridge`. Closing the bridge or the local socket releases active
+sessions and lets `Start` return.
 
 Create an Agent with `agent.New(generate, options...)`, then call
 `a.Run(ctx, next, dispatch)`. The input source supplies user messages and tool
@@ -72,7 +75,7 @@ the history for each model request.
 | [Usage](docs/usage.md) | Complete examples and lifecycle conventions |
 | [Architecture](docs/architecture.md) | Package responsibilities and dependency boundaries |
 | [Migration](docs/migration.md) | Network imports, gk and g-prefixed package paths |
-| [Platform support](docs/platform-support.md) | Network backends, privileges and Windows Npcap |
+| [Platform support](docs/platform-support.md) | Network backends, privileges, Npcap and Wintun |
 | [Development](docs/development.md) | Repository layout, status, checks and document conventions |
 | [Release process](docs/release.md) | Versioning and publishing the five modules |
 | [Changelog](CHANGELOG.md) | Recorded breaking changes |

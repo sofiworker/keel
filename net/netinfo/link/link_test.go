@@ -1,7 +1,7 @@
 package link
 
 import (
-	"runtime"
+	"net"
 	"testing"
 
 	"github.com/sofiworker/keel/net/netinfo/ethtool"
@@ -35,18 +35,26 @@ func TestIsUp(t *testing.T) {
 	}
 }
 
-func TestListLinksStubUnsupported(t *testing.T) {
-	// 确保 Unsupported 桩在非支持平台编译并返回错误；linux/windows 通过 build tag 跳过本测试。
-	// Ensure the Unsupported stub compiles and errors on unsupported platforms.
-	if runtimeGOOS() != "linux" && runtimeGOOS() != "windows" {
-		if _, err := listLinks(); err == nil {
-			t.Fatalf("expected error on unsupported platform")
+func TestListLinks(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil || len(ifaces) == 0 {
+		return
+	}
+	links, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) == 0 {
+		t.Fatal("empty link list")
+	}
+	for _, l := range links {
+		if l.Name == "" || l.Index <= 0 || l.Duplex == "" {
+			t.Fatalf("invalid link: %+v", l)
+		}
+		if info := l.Ethtool; info != nil && (info.Duplex != l.Duplex || info.Driver != l.Driver ||
+			info.FirmwareVersion != l.FirmwareVersion || info.DriverVersion != l.DriverVersion ||
+			info.BusInfo != l.BusInfo || info.AutoNegotiation != l.AutoNegotiation) {
+			t.Fatalf("inconsistent ethtool metadata: %+v", l)
 		}
 	}
-}
-
-// runtimeGOOS 拆分为仅供测试的运行时查询，避免在生产引入完整 runtime。
-// runtimeGOOS is split for test-only runtime lookup without pulling runtime in production.
-var runtimeGOOS = func() string {
-	return runtime.GOOS
 }

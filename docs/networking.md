@@ -22,10 +22,10 @@ refers to the Go standard library. For upgrades, see the [import mapping](migrat
 | [`net/stream/actor`](../net/stream/actor/) | One worker per connection with a serial mailbox |
 | [`net/stream/codec`](../net/stream/codec/) | Length-field, delimiter, line, fixed-length and HTTP framers |
 | [`net/stream/mux`](../net/stream/mux/) | Yamux-compatible streams, per-stream flow control, FIN and ping |
-| [`net/gateway`](../net/gateway/) | Rule-based TCP/UDP port forwarding with protocol hooks |
+| [`net/gateway`](../net/gateway/) | IPv4/IPv6 TUN routing and TCP/UDP port forwarding with protocol hooks |
 | [`net/gateway/forward`](../net/gateway/forward/) | Standalone TCP and UDP bridges, half-close and splice |
 | [`net/capture`](../net/capture/) | Live capture with classic BPF filtering and recording |
-| [`net/capture/rawcap`](../net/capture/rawcap/) | Live capture through AF_PACKET, BSD BPF or Npcap |
+| [`net/capture/rawcap`](../net/capture/rawcap/) | Device I/O through AF_PACKET, BSD BPF or Npcap |
 | [`net/capture/pcap`](../net/capture/pcap/) | Classic pcap and pcapng file detection, reading, writing and filtering |
 | [`net/packet`](../net/packet/) | Packet adapters and cached network and transport layers |
 | [`net/packet/layers`](../net/packet/layers/) | Ethernet, ARP, IPv4/IPv6, TCP, UDP, ICMP and DNS codecs with checksums |
@@ -41,7 +41,66 @@ refers to the Go standard library. For upgrades, see the [import mapping](migrat
 Import individual packages inside the `net/stream/` directory. For native backends,
 permissions and integration tests, see [platform support](platform-support.md).
 
-On Windows, `rawcap.OpenLive` returns the interface name and Npcap diagnostic when opening fails.
+## Capture, host networking and gateways
+
+### Live capture and injection
+
+Use one filter source per capture. `WithExpr` compiles expressions for Ethernet
+and DLT_NULL loopback devices,
+`WithFilterInstructions` accepts classic BPF instructions and `WithFilterRaw`
+accepts big-endian 8-byte instructions. Installation uses SO_ATTACH_FILTER on
+Linux, BIOCSETF on BSD and pcap_setfilter on Windows. `capture.New` returns
+an error if installation fails. Test for `rawcap.ErrFilterNotSupported` with
+`errors.Is` when the backend has no filter API.
+
+`rawcap.OpenLive` and `craft.NewAFPacketInjector` accept a Go interface name.
+On Windows they also accept a native Npcap device path. Loopback uses DLT_NULL
+framing. Supply bytes in the selected device's link format. Close the injector
+via `io.Closer` when finished. Windows open errors include the interface and
+Npcap diagnostic. For DLT_NULL the capture writer records link type zero. Both
+output formats preserve the original length of a packet truncated by snaplen.
+
+### Interface and route management
+
+`addr.List("")` enumerates addresses. Windows accepts either the adapter GUID or
+the friendly name. For an alias, put the host IP in `Address.IPNet.IP` and the
+prefix in `Address.IPNet.Mask`. Select an interface by name or index. Use
+`route.List(0)`, `route.List(4)` or `route.List(6)` for all, IPv4 or IPv6 routes.
+On Windows and BSD a gateway alone denotes a default route. A directly connected
+route or a link-local gateway needs an interface. Unsupported routing attributes
+return an error matching `route.ErrNotSupported`.
+
+`netinfo.Connections` reports TCP and UDP endpoints. Windows UDP entries contain
+the local endpoint only. Linux supplies UID and inode. `ProtoCounters` uses keys
+such as `Tcp.ActiveOpens`. The available counters depend on the system. Windows
+uses the `Ip6`, `Tcp6`, `Udp6` and `Icmp6` prefixes for IPv6.
+
+### IP routing through TUN devices
+
+`gateway.OpenTUN(ctx, name)` opens a Linux tun interface, a macOS `utunN`,
+a BSD `tunN` or a named Wintun adapter. Linux and macOS can choose a free
+name when passed an empty string. On Windows the adapter is created if missing.
+Configure interface addresses and host routes separately. A custom `gateway.TUN`
+can also supply one raw IP datagram per read or write and must unblock on close.
+
+```go
+func runRouter(ctx context.Context, left, right gateway.TUN) error {
+    g := gateway.New(nil,
+        gateway.WithTUN(left, netip.MustParsePrefix("192.0.2.0/24"),
+            netip.MustParsePrefix("2001:db8:1::/64")),
+        gateway.WithTUN(right, netip.MustParsePrefix("198.51.100.0/24"),
+            netip.MustParsePrefix("2001:db8:2::/64")),
+    )
+    return g.Run(ctx)
+}
+```
+
+`Run` owns the supplied devices and closes them on startup failure, cancellation
+or `Stop`. Register distinct names and at least two devices. The gateway forwards
+to the longest matching destination prefix, decrements TTL or Hop Limit and fixes
+the IPv4 header checksum. It drops malformed, expired, unmatched and same-device
+packets. Prefixes must be unique. A gateway runs once. TCP/UDP rules can share
+that run with the TUN devices.
 
 ## Unified capture file API
 
@@ -140,7 +199,7 @@ See the [server tests](../net/server_test.go) and [echo benchmarks](../net/echo_
 ## Engine switching
 
 ```go
-// Supply a readiness engine.
+// Supply a readiness engine. The Windows reactor dispatches via Wake.
 s := gnet.New(h, gnet.WithEngine(eng))
 
 // Use busy polling on a server with a built-in epoll or kqueue engine.

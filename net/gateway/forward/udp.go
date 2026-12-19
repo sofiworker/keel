@@ -1,6 +1,7 @@
 package forward
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -76,7 +77,7 @@ func NewUDPBridge(localConn *net.UDPConn, remoteAddr string, config ...UDPConfig
 	return bridge, nil
 }
 
-// Start 启动UDP双向桥接
+// Start 启动 UDP 双向桥接。关闭本地套接字时，桥接会释放所有会话并退出。
 func (b *UDPBridge) Start() error {
 	b.mu.Lock()
 	if b.closed {
@@ -86,9 +87,6 @@ func (b *UDPBridge) Start() error {
 	b.mu.Unlock()
 
 	b.logger.Printf("Starting UDP bridge: %s -> %s", b.localConn.LocalAddr(), b.remoteAddr)
-
-	// 启动会话清理器
-	go b.sessionCleaner()
 
 	// 启动数据接收循环
 	for {
@@ -102,6 +100,11 @@ func (b *UDPBridge) Start() error {
 		buffer := make([]byte, b.bufferSize)
 		n, clientAddr, err := b.localConn.ReadFromUDP(buffer)
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				// The caller may close the listener directly while sessions are active.
+				_ = b.Close()
+				return nil
+			}
 			b.mu.RLock()
 			closed := b.closed
 			b.mu.RUnlock()
@@ -129,6 +132,10 @@ func (b *UDPBridge) handleIncomingData(data []byte, clientAddr *net.UDPAddr) {
 	sessionKey := fmt.Sprintf("%s->%s", clientAddr.String(), b.remoteAddr.String())
 
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
 	session, exists := b.sessions[sessionKey]
 	if !exists {
 		// 会话专属上游 socket：随机本地端口，回包归属清晰。
@@ -243,38 +250,11 @@ func (b *UDPBridge) closeSession(session *UDPSession) {
 		_ = session.upstream.Close()
 	})
 	b.mu.Lock()
-	delete(b.sessions, fmt.Sprintf("%s->%s", session.localAddr.String(), session.remoteAddr.String()))
-	b.mu.Unlock()
-}
-
-// sessionCleaner 清理过期会话
-func (b *UDPBridge) sessionCleaner() {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		b.mu.Lock()
-		if b.closed {
-			b.mu.Unlock()
-			return
-		}
-
-		now := time.Now()
-		expiredSessions := make([]string, 0)
-
-		for key, session := range b.sessions {
-			if now.Sub(session.lastActive) > b.sessionTTL {
-				expiredSessions = append(expiredSessions, key)
-				close(session.closeChan)
-			}
-		}
-
-		for _, key := range expiredSessions {
-			delete(b.sessions, key)
-			b.logger.Printf("Cleaned expired session: %s", key)
-		}
-		b.mu.Unlock()
+	key := fmt.Sprintf("%s->%s", session.localAddr.String(), session.remoteAddr.String())
+	if b.sessions[key] == session {
+		delete(b.sessions, key)
 	}
+	b.mu.Unlock()
 }
 
 // Close 关闭UDP桥接

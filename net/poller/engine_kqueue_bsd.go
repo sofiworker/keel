@@ -5,7 +5,6 @@ package poller
 import (
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,7 +28,7 @@ type kqueueEngine struct {
 	tasks   []func()
 	closed  bool
 
-	polling atomic.Bool
+	polling bool
 }
 
 // NewEngine 创建 kqueue 引擎。
@@ -48,8 +47,16 @@ func NewEngine(opts ...EngineOption) (EventEngine, error) {
 		unix.Close(kq)
 		return nil, err
 	}
-	unix.SetNonblock(fds[0], true)
-	unix.SetNonblock(fds[1], true)
+	unix.CloseOnExec(kq)
+	for _, fd := range fds {
+		unix.CloseOnExec(fd)
+		if err := unix.SetNonblock(fd, true); err != nil {
+			_ = unix.Close(fds[0])
+			_ = unix.Close(fds[1])
+			_ = unix.Close(kq)
+			return nil, err
+		}
+	}
 	e := &kqueueEngine{kq: kq, wakeR: fds[0], wakeW: fds[1], pollInterval: cfg.pollInterval, entries: make(map[int]*entry)}
 	ent := &entry{fd: e.wakeR, read: true, readH: e.onWake}
 	e.entries[e.wakeR] = ent
@@ -178,9 +185,23 @@ func (e *kqueueEngine) change(fd int, filter, flags int) error {
 // Poll 阻塞循环分发事件，Close 后退出。
 // Poll blocks dispatching events until Close.
 func (e *kqueueEngine) Poll() error {
-	e.polling.Store(true)
-	defer e.polling.Store(false)
-	defer e.closeFds()
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return nil
+	}
+	if e.polling {
+		e.mu.Unlock()
+		return syscall.EBUSY
+	}
+	e.polling = true
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		e.closed = true
+		e.closeFds()
+		e.mu.Unlock()
+	}()
 
 	events := make([]unix.Kevent_t, 128)
 	for {
@@ -249,11 +270,13 @@ func (e *kqueueEngine) dispatchOne(ev *unix.Kevent_t) bool {
 		return closed
 	}
 	e.mu.Lock()
-	ent := e.entries[fd]
-	e.mu.Unlock()
-	if ent == nil {
+	current := e.entries[fd]
+	if current == nil || e.closed {
+		e.mu.Unlock()
 		return false
 	}
+	ent := *current
+	e.mu.Unlock()
 	readable := ev.Filter == unix.EVFILT_READ
 	writable := ev.Filter == unix.EVFILT_WRITE
 	hup := ev.Flags&(unix.EV_EOF|unix.EV_ERROR) != 0
@@ -269,9 +292,10 @@ func (e *kqueueEngine) onWake(ev Event) {}
 // drainWake 排空自管道中待处理的唤醒字节。
 // drainWake drains pending wake bytes from the self-pipe.
 func (e *kqueueEngine) drainWake() {
-	buf := make([]byte, 64)
+	var buf [128]byte
 	for {
-		if _, err := unix.Read(e.wakeR, buf); err == unix.EAGAIN {
+		n, err := unix.Read(e.wakeR, buf[:])
+		if err != syscall.EINTR && (err != nil || n == 0) {
 			return
 		}
 	}
@@ -281,15 +305,15 @@ func (e *kqueueEngine) drainWake() {
 // Wake posts a task to the Poll goroutine.
 func (e *kqueueEngine) Wake(fn func()) error {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.closed {
-		e.mu.Unlock()
 		return ErrClosed
 	}
-	e.tasks = append(e.tasks, fn)
-	e.mu.Unlock()
-	_, err := unix.Write(e.wakeW, []byte{1})
-	if err != nil && err != unix.EAGAIN {
+	if err := signalPipe(e.wakeW); err != nil {
 		return err
+	}
+	if fn != nil {
+		e.tasks = append(e.tasks, fn)
 	}
 	return nil
 }
@@ -298,23 +322,24 @@ func (e *kqueueEngine) Wake(fn func()) error {
 // Close requests Poll to stop; fds are released after Poll exits.
 func (e *kqueueEngine) Close() error {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.closed {
-		e.mu.Unlock()
 		return nil
 	}
 	e.closed = true
-	e.mu.Unlock()
-	_, _ = unix.Write(e.wakeW, []byte{1})
-	if !e.polling.Load() {
+	if !e.polling {
 		e.closeFds()
+		return nil
 	}
-	return nil
+	return signalPipe(e.wakeW)
 }
 
 // closeFds 释放 kqueue fd 与自管道；须在 Poll 退出后调用。
 // closeFds releases the kqueue fd and self-pipe; must be called after Poll
 // exits.
 func (e *kqueueEngine) closeFds() {
+	e.entries = nil
+	e.tasks = nil
 	unix.Close(e.kq)
 	unix.Close(e.wakeR)
 	unix.Close(e.wakeW)

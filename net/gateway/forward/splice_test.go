@@ -1,9 +1,8 @@
-//go:build linux
-
 package forward
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -15,6 +14,13 @@ import (
 // TestSpliceCopy verifies splice relay: client → relay (splice) → backend,
 // identical bytes with EOF propagation.
 func TestSpliceCopy(t *testing.T) {
+	for _, chunk := range []int{0, 2048} {
+		t.Run(fmt.Sprintf("chunk=%d", chunk), func(t *testing.T) { testSpliceCopy(t, chunk) })
+	}
+}
+
+func testSpliceCopy(t *testing.T, chunk int) {
+	t.Helper()
 	// 客户端监听：接受客户端连接作为 splice 的源。
 	srcLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -69,7 +75,7 @@ func TestSpliceCopy(t *testing.T) {
 		}
 		buf := make([]byte, 1)
 		if _, err := backend.Read(buf); err != io.EOF {
-			backendErr <- err
+			backendErr <- fmt.Errorf("expected EOF, got %v", err)
 			return
 		}
 		backendErr <- nil
@@ -81,7 +87,7 @@ func TestSpliceCopy(t *testing.T) {
 	}
 	defer srcConn.Close()
 
-	n, err := SpliceCopy(dstConn, srcConn.(*net.TCPConn), 0)
+	n, err := SpliceCopy(dstConn, srcConn.(*net.TCPConn), chunk)
 	if err != nil {
 		t.Fatalf("SpliceCopy: %v", err)
 	}

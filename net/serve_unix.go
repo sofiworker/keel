@@ -26,31 +26,40 @@ func (s *Server) serveImpl(addr string) error {
 		if err != nil {
 			return err
 		}
+		s.addrMu.Lock()
 		s.engine = eng
+		s.addrMu.Unlock()
 	}
 	fd, err := newListenerFD(addr)
 	if err != nil {
+		_ = s.engine.Close()
 		return err
 	}
-	s.listenFD = fd
-	s.closeLn = func() { unix.Close(fd) }
 	s.addrMu.Lock()
+	s.closeLn = sync.OnceFunc(func() { _ = unix.Close(fd) })
 	s.addr = listenAddr(fd)
 	s.addrMu.Unlock()
+	defer s.closeLn()
+	select {
+	case <-s.stopping:
+		_ = s.engine.Close()
+		return nil
+	default:
+	}
 
 	if err := s.engine.AddRead(fd, s.onAccept); err != nil {
-		unix.Close(fd)
+		_ = s.engine.Close()
 		return err
 	}
 	if err := s.handler.OnBoot(s); err != nil {
-		unix.Close(fd)
+		_ = s.engine.Close()
 		return err
 	}
 	go s.tickLoop()
 
 	err = s.engine.Poll()
 
-	s.closeLn()
+	s.shutdown()
 	s.closeAllConns()
 	return err
 }
@@ -138,7 +147,7 @@ func (s *Server) onAccept(ev poller.Event) {
 		return
 	}
 	for {
-		fd, sa, err := acceptConn(s.listenFD)
+		fd, sa, err := acceptConn(ev.FD)
 		if err != nil {
 			if err == unix.EAGAIN || err == unix.EWOULDBLOCK || err == unix.EBADF || err == unix.EINVAL {
 				return
@@ -461,3 +470,24 @@ func (c *conn) LocalAddr() net.Addr { return c.local }
 // RemoteAddr 返回对端地址。
 // RemoteAddr returns the remote address.
 func (c *conn) RemoteAddr() net.Addr { return c.remote }
+
+// tickLoop 周期调用 OnTick；返回值决定下一次间隔。
+// tickLoop calls OnTick periodically; the returned delay sets the next tick.
+func (s *Server) tickLoop() {
+	delay := time.Second
+	for {
+		select {
+		case <-s.stopping:
+			return
+		case <-time.After(delay):
+		}
+		d, action := s.handler.OnTick()
+		if d > 0 {
+			delay = d
+		}
+		if action == ActionShutdown {
+			go func() { _ = s.Stop(context.Background()) }()
+			return
+		}
+	}
+}

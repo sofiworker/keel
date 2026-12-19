@@ -75,15 +75,26 @@ func TestSerializeErrors(t *testing.T) {
 	}
 }
 
-// TestAFPacketInjectorSkip 覆盖无特权环境下的错误处理（非 root 跳过）。
+// TestAFPacketInjectorSkip 验证回环接口的打开与关闭，设备不可用时跳过。
 func TestAFPacketInjectorSkip(t *testing.T) {
-	inj, err := NewAFPacketInjector("lo")
+	interfaces, err := net.Interfaces()
 	if err != nil {
-		t.Skipf("no permission for raw socket (expected as non-root): %v", err)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if c, ok := inj.(interface{ Close() error }); ok {
-			_ = c.Close()
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagLoopback == 0 {
+			continue
 		}
-	})
+		inj, err := NewAFPacketInjector(iface.Name)
+		if err != nil {
+			t.Skipf("loopback injector unavailable on %q: %v", iface.Name, err)
+		}
+		if c, ok := inj.(io.Closer); ok {
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
+	t.Skip("loopback unavailable")
 }

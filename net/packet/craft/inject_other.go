@@ -4,15 +4,27 @@ package craft
 
 import (
 	"fmt"
-	"net"
+
+	"github.com/sofiworker/keel/net/capture/rawcap"
 )
 
-// NewAFPacketInjector 在无 AF_PACKET 的平台返回不支持错误
-// （Windows 的 npcap 注入后端规划于 M5）。
-//
-// NewAFPacketInjector returns an unsupported error on platforms without
-// AF_PACKET (the Windows npcap injection backend is planned in M5).
+// NewAFPacketInjector opens a native frame injector using /dev/bpf on BSD
+// or Npcap on Windows. The returned injector implements io.Closer.
 func NewAFPacketInjector(iface string) (Injector, error) {
-	_ = net.InterfaceByName
-	return nil, fmt.Errorf("craft: packet injection not supported on this platform")
+	h, err := rawcap.OpenLive(iface, rawcap.Config{})
+	if err != nil {
+		return nil, fmt.Errorf("craft: open %q for injection: %w", iface, err)
+	}
+	return &nativeInjector{handle: h}, nil
 }
+
+type nativeInjector struct{ handle rawcap.Handle }
+
+func (i *nativeInjector) Inject(frame []byte) error {
+	if err := i.handle.WritePacketData(frame); err != nil {
+		return fmt.Errorf("craft: inject frame: %w", err)
+	}
+	return nil
+}
+
+func (i *nativeInjector) Close() error { return i.handle.Close() }

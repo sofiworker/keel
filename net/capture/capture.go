@@ -38,7 +38,8 @@ type Config struct {
 
 	LinkType uint32 // pcap 网络类型/pcapng 接口 link type，默认 1(ETHERNET)
 
-	expr string // tcpdump 表达式（WithExpr 设置，New 时编译）
+	expr       string // tcpdump 表达式（WithExpr 设置，New 时编译）
+	invalidRaw bool
 
 	// Linux 性能选项
 	TPacketV3 bool // 启用 PACKET_RX_RING
@@ -54,10 +55,12 @@ type Filter struct {
 }
 
 type Capture struct {
-	cfg      Config
-	sources  []source
-	writer   packetWriter
-	closeFns []func() error
+	cfg       Config
+	sources   []source
+	writer    packetWriter
+	stopOnce  sync.Once
+	closeOnce sync.Once
+	closeErr  error
 }
 
 type source struct {
@@ -65,10 +68,11 @@ type source struct {
 	index    int
 	handle   rawcap.Handle
 	writerID uint32
+	loopback bool
 }
 
 type packetWriter interface {
-	WritePacket(src source, data []byte, ts time.Time) error
+	WritePacket(src source, packet *rawcap.Packet) error
 	Close() error
 }
 
@@ -80,7 +84,13 @@ var (
 // New 创建捕获器，未启动读取，需调用 Run。
 func New(cfg Config) (*Capture, error) {
 	cfg = normalizeConfig(cfg)
+	if cfg.invalidRaw {
+		return nil, fmt.Errorf("capture: truncated BPF instruction")
+	}
 	if cfg.expr != "" {
+		if len(cfg.Filter.Raw) > 0 || len(cfg.Filter.Instructions) > 0 {
+			return nil, fmt.Errorf("capture: conflicting filter expression and instructions")
+		}
 		insns, err := CompileExpr(cfg.expr, int(cfg.LinkType))
 		if err != nil {
 			return nil, err
@@ -123,15 +133,32 @@ func New(cfg Config) (*Capture, error) {
 		}
 		closeFns = append(closeFns, handle.Close)
 
-		if err := attachFilterIfAny(handle, cfg.Filter); err != nil {
+		filter := cfg.Filter
+		loopback := false
+		if native, ok := handle.(interface{ LinkType() uint32 }); ok {
+			linkType := native.LinkType()
+			loopback = linkType == 0
+			if cfg.expr != "" {
+				switch linkType {
+				case 0:
+					filter.Instructions = loopbackFilter(filter.Instructions)
+				case LinkTypeEN10MB:
+				default:
+					closeAll(closeFns)
+					return nil, fmt.Errorf("capture: expression unsupported on link type %d: %w", linkType, rawcap.ErrFilterNotSupported)
+				}
+			}
+		}
+		if err := attachFilterIfAny(handle, filter); err != nil {
 			closeAll(closeFns)
 			return nil, fmt.Errorf("capture: attach filter on %s: %w", name, err)
 		}
 
 		sources = append(sources, source{
-			name:   name,
-			index:  iface.Index,
-			handle: handle,
+			name:     name,
+			index:    iface.Index,
+			handle:   handle,
+			loopback: loopback,
 		})
 	}
 
@@ -140,16 +167,7 @@ func New(cfg Config) (*Capture, error) {
 		closeAll(closeFns)
 		return nil, err
 	}
-	if writer != nil {
-		closeFns = append(closeFns, writer.Close)
-	}
-
-	return &Capture{
-		cfg:      cfg,
-		sources:  sources,
-		writer:   writer,
-		closeFns: closeFns,
-	}, nil
+	return &Capture{cfg: cfg, sources: sources, writer: writer}, nil
 }
 
 // Run 启动捕获，直到 ctx 取消或发生错误。
@@ -157,49 +175,25 @@ func (c *Capture) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// ctx 取消：关闭全部 handle 与 writer，使阻塞的 ReadPacket 返回
-	//（ErrHandleClosed/写错误），循环随之退出。
-	// ctx 取消：仅关闭捕获 handle（使阻塞读退出），writer 由 Run 收尾
-	// 统一关闭，避免写路径与提前关闭的竞态。
-	stop := make(chan struct{})
-	var stopOnce sync.Once
-	stopHandles := func() {
-		stopOnce.Do(func() {
-			for _, src := range c.sources {
-				_ = src.handle.Close()
-			}
-			close(stop)
-		})
-	}
-	go func() {
-		select {
-		case <-ctx.Done():
-			stopHandles()
-		case <-stop:
-		}
-	}()
+	// Unblock reads first. The writer stays live until all workers finish.
+	stop := context.AfterFunc(ctx, c.stopHandles)
+	defer stop()
 
 	errCh := make(chan error, len(c.sources))
 	var wg sync.WaitGroup
 
 	for _, src := range c.sources {
-		src := src
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := c.captureLoop(ctx, src); err != nil {
-				select {
-				case errCh <- err:
-				default:
-				}
+				errCh <- err
 				cancel()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
 	close(errCh)
-	stopHandles()
+	c.stopHandles()
 
 	for err := range errCh {
 		if err != nil {
@@ -221,7 +215,7 @@ func (c *Capture) captureLoop(ctx context.Context, src source) error {
 
 		pkt, err := src.handle.ReadPacket()
 		if err != nil {
-			if err == rawcap.ErrHandleClosed {
+			if errors.Is(err, rawcap.ErrHandleClosed) || ctx.Err() != nil {
 				return nil
 			}
 			if errors.Is(err, rawcap.ErrReadTimeout) {
@@ -233,13 +227,11 @@ func (c *Capture) captureLoop(ctx context.Context, src source) error {
 			continue
 		}
 
-		ts := time.Now().UTC()
-		if pkt.Info != nil && !pkt.Info.Timestamp.IsZero() {
-			ts = pkt.Info.Timestamp
-		}
-
 		if c.writer != nil {
-			if err := c.writer.WritePacket(src, pkt.Data, ts); err != nil {
+			if err := c.writer.WritePacket(src, pkt); err != nil {
+				if errors.Is(err, rawcap.ErrHandleClosed) {
+					return nil
+				}
 				return fmt.Errorf("capture: write %s: %w", src.name, err)
 			}
 		}
@@ -248,14 +240,31 @@ func (c *Capture) captureLoop(ctx context.Context, src source) error {
 
 // Close 关闭所有句柄与输出。
 func (c *Capture) Close() error {
-	closeAll(c.closeFns)
-	c.closeFns = nil
-	return nil
+	c.closeOnce.Do(func() {
+		c.stopHandles()
+		if c.writer != nil {
+			c.closeErr = c.writer.Close()
+		}
+	})
+	return c.closeErr
+}
+
+func (c *Capture) stopHandles() {
+	c.stopOnce.Do(func() {
+		for _, src := range c.sources {
+			_ = src.handle.Close()
+		}
+	})
 }
 
 func normalizeConfig(cfg Config) Config {
 	if cfg.SnapLen <= 0 {
 		cfg.SnapLen = rawcap.DefaultSnapLen
+	}
+	// Bound idle reads even on systems where closing a descriptor from a
+	// second goroutine does not interrupt a blocking receive.
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = 250 * time.Millisecond
 	}
 	if cfg.BufferSize <= 0 {
 		cfg.BufferSize = rawcap.DefaultBufferSize
@@ -297,6 +306,9 @@ func buildWriter(cfg Config, sources []source) (packetWriter, error) {
 		closer = file
 	}
 
+	if cfg.Format == FormatPCAP && len(sources) > 0 && sources[0].loopback {
+		cfg.LinkType = 0
+	}
 	writer, err := pcap.NewWriter(w, pcap.WithFormat(cfg.Format),
 		pcap.WithSnapLen(uint32(cfg.SnapLen)), pcap.WithLinkType(cfg.LinkType))
 	if err != nil {
@@ -306,7 +318,11 @@ func buildWriter(cfg Config, sources []source) (packetWriter, error) {
 		return nil, err
 	}
 	for i := range sources {
-		id, err := writer.AddInterface(cfg.LinkType, uint32(cfg.SnapLen))
+		linkType := cfg.LinkType
+		if sources[i].loopback {
+			linkType = 0
+		}
+		id, err := writer.AddInterface(linkType, uint32(cfg.SnapLen))
 		if err != nil {
 			_ = writer.Close()
 			return nil, err

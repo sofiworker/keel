@@ -2,7 +2,6 @@ package addr
 
 import (
 	"net"
-	"runtime"
 	"testing"
 )
 
@@ -15,13 +14,19 @@ func TestAddRequiresIPNet(t *testing.T) {
 	}
 }
 
-func TestUnsupportedStub(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		if _, err := List(""); err == nil {
-			t.Fatalf("expected not supported error")
-		}
-		if err := add(Address{IPNet: &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}}); err == nil {
-			t.Fatalf("expected not supported error")
+func TestListInterface(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil || len(ifaces) == 0 {
+		return
+	}
+	iface := ifaces[0]
+	got, err := List(iface.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range got {
+		if a.IfIndex != iface.Index || a.IPNet == nil || a.IPNet.IP == nil {
+			t.Fatalf("invalid address: %+v", a)
 		}
 	}
 }

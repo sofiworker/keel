@@ -35,17 +35,14 @@ func TestUDPBridgeBidirectional(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer local.Close()
 	bridge, err := NewUDPBridge(local, remote.LocalAddr().String())
 	if err != nil {
+		_ = local.Close()
 		t.Fatal(err)
 	}
+	defer func() { _ = bridge.Close() }()
 	done := make(chan error, 1)
 	go func() { done <- bridge.Start() }()
-	t.Cleanup(func() {
-		_ = bridge.Close()
-		<-done
-	})
 
 	// 两个客户端并发往返。
 	for i := 0; i < 2; i++ {
@@ -70,5 +67,20 @@ func TestUDPBridgeBidirectional(t *testing.T) {
 	}
 	if n := bridge.GetActiveSessions(); n != 2 {
 		t.Fatalf("active sessions = %d, want 2", n)
+	}
+
+	if err := local.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("bridge stopped with error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("bridge kept reading after the listener closed")
+	}
+	if n := bridge.GetActiveSessions(); n != 0 {
+		t.Fatalf("active sessions after listener close = %d, want 0", n)
 	}
 }
