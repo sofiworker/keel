@@ -116,6 +116,36 @@ func TestDeferredToolResult(t *testing.T) {
 	}
 }
 
+func TestToolReportAfterTerminalTurn(t *testing.T) {
+	agent := newTestAgent(t, ClientFunc(func(context.Context, Request) (Response, error) {
+		return final("done"), nil
+	}))
+	turn := Turn{ID: "turn", Status: Failed, Executions: []ToolExecution{
+		{ID: "known", Status: "completed", Output: &Output{Text: "result"}},
+		{ID: "late", Call: ToolCall{ID: "call"}, Status: "unknown", Output: &Output{Text: ErrExecutionUnknown.Error(), IsError: true}},
+	}}
+	state := Checkpoint{Turns: []Turn{clone(turn)}}
+	loop := newAgentLoop(agent.bindSession(state, true), state, t.Context())
+	for _, id := range []string{"known", "late"} {
+		report := ToolReport{TurnID: turn.ID, ExecutionID: id, Output: Output{Text: "result"}}
+		for range 2 {
+			if err := loop.report(report); err != nil {
+				t.Fatalf("report %s: %v", id, err)
+			}
+		}
+		report.Output.Text = "different"
+		if err := loop.report(report); !errors.Is(err, ErrConflict) {
+			t.Fatalf("conflicting report %s: got %v, want ErrConflict", id, err)
+		}
+	}
+	if len(loop.state.Reports) != 1 || loop.state.Reports[0].ExecutionID != "late" || loop.state.Reports[0].CallID != "call" {
+		t.Fatalf("reconciled reports = %+v", loop.state.Reports)
+	}
+	if !sameJSON(loop.state.Turns[0], turn) {
+		t.Fatal("late result changed the terminal turn")
+	}
+}
+
 func TestRunCancellationSavesInterruptedTurn(t *testing.T) {
 	started := make(chan struct{})
 	agent := newTestAgent(t, ClientFunc(func(ctx context.Context, _ Request) (Response, error) {

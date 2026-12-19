@@ -397,7 +397,8 @@ func (r *agentLoop) report(report ToolReport) error {
 			if execution.ID != report.ExecutionID || (report.CallID != "" && execution.Call.ID != report.CallID) {
 				continue
 			}
-			if execution.Output != nil && !(turn.terminal() && execution.Status == "unknown") {
+			canReconcile := turn.terminal() && execution.Status == "unknown"
+			if execution.Output != nil && !canReconcile {
 				a, _ := json.Marshal(execution.Output)
 				b, _ := json.Marshal(report.Output)
 				if string(a) == string(b) {
@@ -406,7 +407,7 @@ func (r *agentLoop) report(report ToolReport) error {
 				return ErrConflict
 			}
 			if turn.ID != r.state.ActiveTurnID || (execution.Status != "waiting_result" && execution.Status != "unknown") {
-				if !turn.terminal() || execution.Status != "unknown" {
+				if !canReconcile {
 					return ErrConflict
 				}
 				report.CallID = execution.Call.ID
