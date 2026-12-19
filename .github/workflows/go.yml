@@ -13,14 +13,23 @@ concurrency:
 
 jobs:
   test:
-    name: Go ${{ matrix.go-version }}
-    runs-on: ubuntu-latest
+    name: Go ${{ matrix.go-version }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
         go-version:
           - "1.25.x" # minimum supported minor, latest patch
           - "stable" # latest stable release
+        exclude:
+          # Keep PR runner cost bounded: test minimum Go 1.25.x on Linux and
+          # latest stable across Linux, macOS and Windows. Remove these excludes
+          # to run the full 3x2 matrix.
+          - os: macos-latest
+            go-version: "1.25.x"
+          - os: windows-latest
+            go-version: "1.25.x"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,11 +39,46 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
 
+      - name: Check module files
+        if: matrix.os == 'ubuntu-latest' && matrix.go-version == 'stable'
+        run: go mod tidy -diff
+
       - name: Vet
         run: go vet ./...
 
       - name: Test
         run: go test ./...
+
+  cross-compile:
+    name: Cross-compile ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [linux, darwin, windows, freebsd, openbsd, netbsd, dragonfly]
+        goarch: [amd64, arm64]
+        exclude:
+          # Go does not support dragonfly/arm64.
+          - goos: dragonfly
+            goarch: arm64
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Vet (including integration tests)
+        run: go vet -tags=integration ./...
+
+      - name: Compile tests (including integration tests)
+        run: go test -tags=integration -run=^$ -exec=true ./...
 
   adapters:
     name: Adapter ${{ matrix.adapter }} / Go ${{ matrix.go-version }}
@@ -97,8 +141,8 @@ jobs:
       - name: Vet
         run: GOTOOLCHAIN=go1.27.1 go vet ./...
 
-      - name: Test
-        run: GOTOOLCHAIN=go1.27.1 go test ./...
+      - name: Test (race)
+        run: GOTOOLCHAIN=go1.27.1 go test -race ./...
 
   fmt:
     # Files with //go:build go1.27 use generic-method syntax, so formatting must be
@@ -137,7 +181,7 @@ jobs:
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.13.2
-          args: ./...
+          args: --build-tags=integration ./...
 
       - name: Lint OTel adapter
         uses: golangci/golangci-lint-action@v7
@@ -168,8 +212,12 @@ jobs:
           args: ./...
 
   race:
-    name: race detector
-    runs-on: ubuntu-latest
+    name: race detector (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -181,6 +229,50 @@ jobs:
 
       - name: Test with race detector
         run: go test -race ./...
+
+  integration-linux:
+    name: integration (linux, privileged + tcpdump)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Install tcpdump
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tcpdump
+
+      - name: Run Linux integration and tool-dependent tests
+        id: integration
+        run: |
+          set +e
+          sudo -E env "PATH=$PATH" go test -tags=integration -json \
+            ./net/netinfo/... ./net/capture ./net/capture/rawcap \
+            ./net/packet/craft ./net/poller \
+            > integration-test.jsonl
+          status=$?
+          set -e
+          echo "test_status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Report and verify skipped tests
+        run: |
+          go run ./scripts/checkskips \
+            -input integration-test.jsonl \
+            -summary "$GITHUB_STEP_SUMMARY" \
+            -fail-on-skip \
+            -allow "io_uring unavailable" \
+            -allow "no ethtool-capable interface found" \
+            -allow "no udp6 loopback conn in /proc" \
+            -allow "no packets pass the attached filter"
+
+      - name: Fail if integration tests failed
+        if: steps.integration.outputs.test_status != '0'
+        run: exit "${{ steps.integration.outputs.test_status }}"
 
   coverage:
     name: coverage

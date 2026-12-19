@@ -76,7 +76,10 @@ Run lint in each backend module as well. For dependency analysis, use
 Integration tests can require privileges or external resources; see [Platform support](platform-support.md).
 
 `make check-adapters` runs formatting, vet and tests in all four backend modules.
-CI uses the same `otel/adapters/*` source directories.
+`make check-cross` and `make check-matrix` invoke `scripts/test_matrix.sh` for cross-compilation
+and full local matrix checks; on Windows PowerShell, run `scripts/test_matrix.ps1`.
+`make test-integration` runs `-tags=integration` tests and summarizes skips via
+`scripts/checkskips`. CI uses the same `otel/adapters/*` source directories.
 
 ## Documentation conventions
 

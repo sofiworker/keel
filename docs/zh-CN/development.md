@@ -82,6 +82,9 @@ go test -race ./...
 集成测试条件见[平台支持](platform-support.md)。
 
 `make check-adapters` 会在全部 4 个后端模块运行格式化、vet 和测试。
+`make check-cross` 与 `make check-matrix` 调用 `scripts/test_matrix.sh` 执行交叉编译和本地完整矩阵检查；
+Windows PowerShell 用户可运行 `scripts/test_matrix.ps1`。
+`make test-integration` 会运行 `-tags=integration` 测试并通过 `scripts/checkskips` 汇总跳过项。
 CI 同样使用 `otel/adapters/*` 源码目录。
 
 ## 文档约定

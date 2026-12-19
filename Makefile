@@ -8,7 +8,7 @@ GOFMT ?= gofmt
 
 .DEFAULT_GOAL := help
 
-.PHONY: help fmt fmt-check vet test test-race test-cover lint tidy check check-adapters ci all
+.PHONY: help fmt fmt-check vet test test-race test-cover test-integration lint tidy check check-adapters check-cross check-matrix ci all
 
 help:
 	@echo "Available targets:"
@@ -17,12 +17,15 @@ help:
 	@echo "  make vet         Run go vet"
 	@echo "  make test        Run unit tests"
 	@echo "  make test-race   Run unit tests with the race detector"
-	@echo "  make test-cover  Run unit tests and write coverage.out"
-	@echo "  make lint        Run golangci-lint"
-	@echo "  make tidy        Run go mod tidy"
-	@echo "  make check       Run fmt, vet, and test"
-	@echo "  make check-adapters  Check each optional otel backend module"
-	@echo "  make ci          Run vet and test without modifying files"
+	@echo "  make test-cover       Run unit tests and write coverage.out"
+	@echo "  make test-integration Run tests with -tags=integration and report skipped tests"
+	@echo "  make lint             Run golangci-lint"
+	@echo "  make tidy             Run go mod tidy"
+	@echo "  make check            Run fmt, vet, and test"
+	@echo "  make check-adapters   Check each optional otel backend module"
+	@echo "  make check-cross      Vet and compile tests across supported OS/ARCH targets"
+	@echo "  make check-matrix     Run root, adapter, and cross-compile matrix checks"
+	@echo "  make ci               Run vet and test without modifying files"
 
 fmt:
 	$(GO) fmt $(PKGS)
@@ -43,6 +46,14 @@ test-cover:
 	$(GO) test -coverprofile=coverage.out $(TESTFLAGS) $(PKGS)
 	$(GO) tool cover -func=coverage.out
 
+test-integration:
+	@tmp=$$(mktemp); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	$(GO) test -tags=integration -json $(TESTFLAGS) $(PKGS) > "$$tmp"; \
+	status=$$?; \
+	$(GO) run ./scripts/checkskips -input "$$tmp"; \
+	exit $$status
+
 lint:
 	$(GOLANGCI_LINT) run $(PKGS)
 
@@ -56,6 +67,12 @@ check-adapters:
 	$(MAKE) -C otel/adapters/prometheus -f ../../../Makefile check PKGS=./...
 	$(MAKE) -C otel/adapters/otlp -f ../../../Makefile check PKGS=./...
 	$(MAKE) -C otel/adapters/otelprometheus -f ../../../Makefile check PKGS=./...
+
+check-cross:
+	sh ./scripts/test_matrix.sh --cross-only
+
+check-matrix:
+	sh ./scripts/test_matrix.sh
 
 ci: vet test
 
