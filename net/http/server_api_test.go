@@ -87,7 +87,7 @@ func TestAPIConstructorErrors(t *testing.T) {
 func TestAPIActionAndProcedure(t *testing.T) {
 	var got string
 	action := HandleAction(stdhttp.MethodPost, "/a", func(ctx context.Context, req RequestOf[coreUser]) error {
-		u, err := req.Data(ctx)
+		u, err := req.Data()
 		got = u.Name
 		return err
 	})
@@ -116,7 +116,7 @@ func TestAPIActionAndProcedure(t *testing.T) {
 // TestCodecInputs tests XMLInput, InputFunc and JSONInput success and error mapping.
 func TestCodecInputs(t *testing.T) {
 	echo := func(ctx context.Context, req RequestOf[coreUser]) (string, error) {
-		u, err := req.Data(ctx)
+		u, err := req.Data()
 		return u.Name, err
 	}
 	custom := InputFunc[coreUser](func(_ context.Context, req *Request) (coreUser, error) {
@@ -451,6 +451,53 @@ func TestRequestAccessors(t *testing.T) {
 	r := &Request{Raw: httptest.NewRequest(stdhttp.MethodGet, "/?f=x", nil)}
 	if _, err := QueryValues(r, "f").Float64Slice(); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("Float64Slice bad err = %v", err)
+	}
+}
+
+func TestHandlerContextMatchesRequestAndDecoder(t *testing.T) {
+	type contextKey string
+	type body struct{ Name string }
+	globalContext := contextKey("global")
+	routeContext := contextKey("route")
+	input := InputFunc[body](func(ctx context.Context, req *Request) (body, error) {
+		if ctx != req.Context() || ctx != req.Raw.Context() {
+			t.Error("decoder context does not match request context")
+		}
+		if ctx.Value(globalContext) != "global" || ctx.Value(routeContext) != "route" {
+			t.Error("decoder did not receive middleware context values")
+		}
+		return body{Name: "ok"}, nil
+	})
+	withValue := func(key contextKey, value string) Middleware {
+		return func(next Handler) Handler {
+			return func(ctx context.Context, req *Request, resp *Response) error {
+				return next(context.WithValue(ctx, key, value), req, resp)
+			}
+		}
+	}
+	s := NewServer().Use(withValue(globalContext, "global"))
+	if err := s.Register(Post("/ctx", func(ctx context.Context, req RequestOf[body]) (string, error) {
+		if ctx != req.Request().Context() || ctx != req.Request().Raw.Context() {
+			t.Error("handler context does not match request context")
+		}
+		if ctx.Value(globalContext) != "global" || ctx.Value(routeContext) != "route" {
+			t.Error("handler did not receive middleware context values")
+		}
+		got, err := req.Data()
+		if err != nil {
+			return "", err
+		}
+		if got.Name != "ok" {
+			t.Errorf("decoded name = %q", got.Name)
+		}
+		return "ok", nil
+	}, WithInput(input), WithMiddleware(withValue(routeContext, "route")))); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, httptest.NewRequest(stdhttp.MethodPost, "/ctx", strings.NewReader("{}")))
+	if response.Code != stdhttp.StatusOK {
+		t.Fatalf("status = %d, body = %q", response.Code, response.Body.String())
 	}
 }
 

@@ -50,13 +50,13 @@ func BasicAuth(validate func(ctx context.Context, user, pass string) bool, opts 
 	}
 	challenge := `Basic realm="` + baSanitizeRealm(cfg.realm) + `", charset="UTF-8"`
 	return func(next Handler) Handler {
+		next = syncRequestContext(next)
 		return func(ctx context.Context, req *Request, resp *Response) error {
 			user, pass, ok := req.Raw.BasicAuth()
 			if !ok || validate == nil || !validate(ctx, user, pass) {
 				resp.Header().Set("WWW-Authenticate", challenge)
 				return ErrUnauthorized
 			}
-			req.Raw = req.Raw.WithContext(context.WithValue(req.Raw.Context(), baKey{}, user))
 			return next(context.WithValue(ctx, baKey{}, user), req, resp)
 		}
 	}

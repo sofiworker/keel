@@ -192,7 +192,7 @@ func BenchmarkGETWithQuery(b *testing.B) {
 // BenchmarkPOSTJSON: 小 JSON body 解码 + 输出。
 func BenchmarkPOSTJSON(b *testing.B) {
 	s := benchMustServer(b, nil, Post("/users", func(ctx context.Context, req RequestOf[benchUser]) (benchUser, error) {
-		u, err := req.Data(ctx)
+		u, err := req.Data()
 		if err != nil {
 			return benchUser{}, err
 		}
@@ -206,14 +206,14 @@ func BenchmarkPOSTJSON(b *testing.B) {
 func benchEarlyServer(b *testing.B, eager bool) *Server {
 	return benchMustServer(b, nil, Post("/users", func(ctx context.Context, req RequestOf[benchUser]) (benchUser, error) {
 		if eager {
-			if _, err := req.Data(ctx); err != nil {
+			if _, err := req.Data(); err != nil {
 				return benchUser{}, err
 			}
 		}
 		if !req.HeaderValue("X-Token").Exists() {
 			return benchUser{}, HTTPError{Status: stdhttp.StatusForbidden, Message: "forbidden"}
 		}
-		return req.Data(ctx)
+		return req.Data()
 	}))
 }
 

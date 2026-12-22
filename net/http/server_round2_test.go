@@ -64,7 +64,7 @@ func TestValidator(t *testing.T) {
 		return nil
 	})
 	echo := func(ctx context.Context, req RequestOf[r2Order]) (int, error) {
-		o, err := req.Data(ctx)
+		o, err := req.Data()
 		return o.Qty, err
 	}
 	s := NewServer()
@@ -72,11 +72,11 @@ func TestValidator(t *testing.T) {
 	if err := s.Register(
 		Post("/order", echo),
 		Post("/login", func(ctx context.Context, req RequestOf[r2Login]) (string, error) {
-			l, err := req.Data(ctx)
+			l, err := req.Data()
 			return l.User, err
 		}),
 		Post("/login-ptr", func(ctx context.Context, req RequestOf[*r2Login]) (string, error) {
-			l, err := req.Data(ctx)
+			l, err := req.Data()
 			if err != nil {
 				return "", err
 			}

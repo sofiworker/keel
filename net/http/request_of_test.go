@@ -12,8 +12,41 @@ import (
 	"time"
 )
 
+type sliceContext struct{ values []string }
+
+func (sliceContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (sliceContext) Done() <-chan struct{}       { return nil }
+func (sliceContext) Err() error                  { return nil }
+func (sliceContext) Value(any) any               { return nil }
+
+func TestSameContext(t *testing.T) {
+	type key struct{}
+	base := context.Background()
+	withValue := context.WithValue(base, key{}, "value")
+	otherValue := context.WithValue(base, key{}, "value")
+	tests := []struct {
+		name string
+		a    context.Context
+		b    context.Context
+		want bool
+	}{
+		{name: "same background", a: base, b: base, want: true},
+		{name: "same derived", a: withValue, b: withValue, want: true},
+		{name: "different derived", a: withValue, b: otherValue},
+		{name: "nil and background", b: base},
+		{name: "uncomparable context", a: sliceContext{values: []string{"x"}}, b: sliceContext{values: []string{"x"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sameContext(tt.a, tt.b); got != tt.want {
+				t.Fatalf("sameContext() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestRequestOfCopiesShareDecoder verifies lazy and concurrent caching across
-// value copies, including custom input errors and the first caller's context.
+// value copies, including custom input errors and the request context.
 func TestRequestOfCopiesShareDecoder(t *testing.T) {
 	type body struct{ Name string }
 	decodeErr := errors.New("custom decode failed")
@@ -23,9 +56,9 @@ func TestRequestOfCopiesShareDecoder(t *testing.T) {
 			name = "error"
 		}
 		t.Run(name, func(t *testing.T) {
-			req := &Request{Raw: httptest.NewRequest("POST", "/custom", nil)}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			req := &Request{Raw: httptest.NewRequest("POST", "/custom", nil).WithContext(ctx)}
 			var calls atomic.Int32
 			in := InputFunc[body](func(gotCtx context.Context, gotReq *Request) (body, error) {
 				calls.Add(1)
@@ -44,7 +77,7 @@ func TestRequestOfCopiesShareDecoder(t *testing.T) {
 				wg.Add(1)
 				go func(r RequestOf[body]) {
 					defer wg.Done()
-					got, err := r.Data(ctx)
+					got, err := r.Data()
 					if got.Name != "custom" || err != wantErr {
 						t.Errorf("Data() = %+v, %v; want custom, %v", got, err, wantErr)
 					}
@@ -52,7 +85,7 @@ func TestRequestOfCopiesShareDecoder(t *testing.T) {
 			}
 			wg.Wait()
 			copyAfterDecode := original
-			if _, err := copyAfterDecode.Data(context.Background()); err != wantErr {
+			if _, err := copyAfterDecode.Data(); err != wantErr {
 				t.Fatalf("cached error = %v, want %v", err, wantErr)
 			}
 			if got := calls.Load(); got != 1 {
@@ -79,7 +112,7 @@ func TestRequestOf_LazyBodyDecoding(t *testing.T) {
 
 	// 首次调用 Data() 应该解码 body
 	// First call to Data() should decode body
-	data1, err := typedReq.Data(context.Background())
+	data1, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("first Data() call failed: %v", err)
 	}
@@ -94,7 +127,7 @@ func TestRequestOf_LazyBodyDecoding(t *testing.T) {
 
 	// 第二次调用 Data() 应该返回缓存结果（不重新解码）
 	// Second call to Data() should return cached result (no re-decode)
-	data2, err := typedReq.Data(context.Background())
+	data2, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("second Data() call failed: %v", err)
 	}
@@ -131,7 +164,7 @@ func TestRequestOf_ConcurrentDataAccess(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			data, err := typedReq.Data(context.Background())
+			data, err := typedReq.Data()
 			if err != nil {
 				errors <- err
 				return
@@ -183,7 +216,7 @@ func TestRequestOf_NoDataType(t *testing.T) {
 
 	// 调用 Data() 不应该报错，且不应该解码 body
 	// Calling Data() should not error and should not decode body
-	data, err := typedReq.Data(context.Background())
+	data, err := typedReq.Data()
 	if err != nil {
 		t.Errorf("NoData type should not error, got: %v", err)
 	}
@@ -237,7 +270,7 @@ func TestRequestOf_JSONDecodeError(t *testing.T) {
 			req := &Request{Raw: rawReq}
 			typedReq := NewRequestOf[User](req)
 
-			_, err := typedReq.Data(context.Background())
+			_, err := typedReq.Data()
 
 			if tt.expectError && err == nil {
 				t.Error("expected error, got nil")
@@ -292,7 +325,7 @@ func TestRequestOf_StructPointerType(t *testing.T) {
 	req := &Request{Raw: rawReq}
 	typedReq := NewRequestOf[*User](req)
 
-	data, err := typedReq.Data(context.Background())
+	data, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("Data() call failed: %v", err)
 	}
@@ -330,7 +363,7 @@ func TestRequestOf_NestedStructs(t *testing.T) {
 	req := &Request{Raw: rawReq}
 	typedReq := NewRequestOf[User](req)
 
-	data, err := typedReq.Data(context.Background())
+	data, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("Data() call failed: %v", err)
 	}
@@ -367,7 +400,7 @@ func TestRequestOf_SliceType(t *testing.T) {
 	req := &Request{Raw: rawReq}
 	typedReq := NewRequestOf[Batch](req)
 
-	data, err := typedReq.Data(context.Background())
+	data, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("Data() call failed: %v", err)
 	}
@@ -403,14 +436,14 @@ func TestRequestOf_ErrorCaching(t *testing.T) {
 
 	// 首次调用应该返回错误
 	// First call should return error
-	_, err1 := typedReq.Data(context.Background())
+	_, err1 := typedReq.Data()
 	if err1 == nil {
 		t.Fatal("expected error on first call, got nil")
 	}
 
 	// 第二次调用应该返回相同的错误（缓存）
 	// Second call should return same error (cached)
-	_, err2 := typedReq.Data(context.Background())
+	_, err2 := typedReq.Data()
 	if err2 == nil {
 		t.Fatal("expected error on second call, got nil")
 	}
@@ -482,7 +515,7 @@ func TestRequestOf_RequestInputFields(t *testing.T) {
 
 	// 测试 Data
 	// Test Data
-	data, err := typedReq.Data(context.Background())
+	data, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("Data() call failed: %v", err)
 	}
@@ -509,10 +542,11 @@ func TestRequestOf_ContextCancellation(t *testing.T) {
 	// Create cancellable context
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
+	req.Raw = req.Raw.WithContext(ctx)
 
 	// 正常情况下，解码应该在超时前完成
 	// Normally, decoding should complete before timeout
-	data, err := typedReq.Data(ctx)
+	data, err := typedReq.Data()
 	if err != nil {
 		// 如果出错，可能是 context 超时（在极慢的机器上）
 		// If error occurs, might be context timeout (on extremely slow machines)
@@ -560,7 +594,7 @@ func TestRequestOf_LargeBody(t *testing.T) {
 
 	// 解码大 body
 	// Decode large body
-	data, err := typedReq.Data(context.Background())
+	data, err := typedReq.Data()
 	if err != nil {
 		t.Fatalf("Data() call failed: %v", err)
 	}
@@ -592,7 +626,7 @@ func TestRequestOf_EmptyStruct(t *testing.T) {
 	req := &Request{Raw: rawReq}
 	typedReq := NewRequestOf[EmptyStruct](req)
 
-	_, err := typedReq.Data(context.Background())
+	_, err := typedReq.Data()
 	if err != nil {
 		t.Errorf("expected no error for empty struct, got: %v", err)
 	}

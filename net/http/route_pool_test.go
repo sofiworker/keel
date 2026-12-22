@@ -28,10 +28,10 @@ func TestTypedBodyPoolIntegration(t *testing.T) {
 	var actionName string
 	s := coreNewServer(t, []ServerOption{WithMaxBodyBytes(8)},
 		Post("/echo", func(ctx context.Context, req RequestOf[routePoolBody]) (routePoolBody, error) {
-			return req.Data(ctx)
+			return req.Data()
 		}, WithUnlimitedBody()),
 		HandleAction(stdhttp.MethodPost, "/action", func(ctx context.Context, req RequestOf[routePoolBody]) error {
-			body, err := req.Data(ctx)
+			body, err := req.Data()
 			if err == nil {
 				actionName = body.Name
 			}

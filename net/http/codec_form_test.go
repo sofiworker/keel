@@ -278,7 +278,7 @@ type formE2E struct {
 // TestFormInputServer is end to end through a Server, covering 200/400/413/415.
 func TestFormInputServer(t *testing.T) {
 	h := func(ctx context.Context, req RequestOf[formE2E]) (string, error) {
-		f, err := req.Data(ctx)
+		f, err := req.Data()
 		if err != nil {
 			return "", err
 		}

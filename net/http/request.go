@@ -5,6 +5,7 @@ import (
 	"mime/multipart"
 	stdhttp "net/http"
 	"net/url"
+	"reflect"
 	"sync"
 )
 
@@ -52,6 +53,25 @@ type Request struct {
 // Context returns the request's context.
 func (r *Request) Context() context.Context {
 	return r.Raw.Context()
+}
+
+// syncRequestContext makes a context passed through Middleware the request's
+// context before the downstream handler runs.
+func syncRequestContext(next Handler) Handler {
+	return func(ctx context.Context, req *Request, resp *Response) error {
+		if req != nil && req.Raw != nil && !sameContext(req.Raw.Context(), ctx) {
+			req.Raw = req.Raw.WithContext(ctx)
+		}
+		return next(ctx, req, resp)
+	}
+}
+
+func sameContext(a, b context.Context) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	av, bv := reflect.ValueOf(a), reflect.ValueOf(b)
+	return av.Type() == bv.Type() && av.Comparable() && bv.Comparable() && a == b
 }
 
 // Route 返回匹配到的路由模板（如 "/users/:id"）；未匹配时返回空串。

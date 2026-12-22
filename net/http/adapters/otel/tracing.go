@@ -90,7 +90,6 @@ func Tracing(tracer keelotel.Tracer, opts ...Option) keelhttp.Middleware {
 				}
 			}
 
-			req.Raw = req.Raw.WithContext(ctx)
 			return next(ctx, req, resp)
 		}
 	}

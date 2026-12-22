@@ -68,6 +68,7 @@ func RequestID(opts ...RequestIDOption) Middleware {
 		}
 	}
 	return func(next Handler) Handler {
+		next = syncRequestContext(next)
 		return func(ctx context.Context, req *Request, resp *Response) error {
 			id := req.Raw.Header.Get(cfg.header)
 			if !ridValid(id) {
@@ -77,7 +78,6 @@ func RequestID(opts ...RequestIDOption) Middleware {
 				resp.Header().Set(cfg.header, id)
 			}
 			ctx = context.WithValue(ctx, ridKey{}, id)
-			req.Raw = req.Raw.WithContext(ctx)
 			return next(ctx, req, resp)
 		}
 	}

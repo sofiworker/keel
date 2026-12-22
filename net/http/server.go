@@ -272,7 +272,7 @@ func (s *Server) prepare(prefix string, defaults []Option, r Route) (preparedRou
 		return preparedRoute{}, errors.New("nil handler")
 	}
 	for i := len(o.middleware) - 1; i >= 0; i-- {
-		if h = o.middleware[i](h); h == nil {
+		if h = o.middleware[i](syncRequestContext(h)); h == nil {
 			return preparedRoute{}, errors.New("middleware returned a nil handler")
 		}
 	}
@@ -312,7 +312,7 @@ func (s *Server) frozenHandler() Handler {
 		defer s.mu.Unlock()
 		h := Handler(s.dispatch)
 		for i := len(s.middleware) - 1; i >= 0; i-- {
-			if h = s.middleware[i](h); h == nil {
+			if h = s.middleware[i](syncRequestContext(h)); h == nil {
 				// 不能跳过该中间件（它可能是鉴权），因此让所有请求失败并告警
 				// The middleware cannot be skipped (it may be auth), so fail every request and warn
 				s.logf("http: global middleware #%d returned a nil handler; all requests will fail with 500", i)

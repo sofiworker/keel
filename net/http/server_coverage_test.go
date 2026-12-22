@@ -295,7 +295,7 @@ func (c *covTextTime) UnmarshalText(b []byte) error {
 func TestFormDecodeNestedAndTextUnmarshaler(t *testing.T) {
 	s := NewServer()
 	err := s.Register(Post("/form", func(ctx context.Context, req RequestOf[covFormBody]) (map[string]any, error) {
-		body, err := req.Data(ctx)
+		body, err := req.Data()
 		if err != nil {
 			return nil, err
 		}

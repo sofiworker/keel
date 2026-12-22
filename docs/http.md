@@ -35,6 +35,19 @@ enabled := req.QueryValue("enabled").MustBool()
 `MustBool` panic when the value is missing or malformed.
 Use error-returning conversions or `*Or` methods for unchecked external input.
 
+## Request context
+
+When middleware passes a derived context to `next`, the downstream handler's
+`ctx`, `req.Context()` and `req.Raw.Context()` refer to that context. Typed body
+decoding uses the same request context through `RequestOf.Data()`:
+
+```go
+user, err := req.Data()
+```
+
+Callers migrating from `req.Data(ctx)` should remove the argument. A custom
+`Input.Decode` receives the current request context as its `ctx` argument.
+
 ## Performance options
 
 Path validation, 405/Allow handling and body limits are enabled by default.

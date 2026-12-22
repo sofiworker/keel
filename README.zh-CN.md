@@ -51,6 +51,7 @@ import (
 ```
 
 [使用说明](docs/zh-CN/usage.md)提供完整可运行的 HTTP 和内存缓存示例。
+类型化 HTTP 路由通过 `RequestOf.Data()` 惰性解码请求体，并使用 handler 与请求共享的 context。详见[服务端指南](docs/zh-CN/http.md#请求上下文)。
 
 每个 HTTP 服务器实例同时只允许一个 `Run` 或 `Serve` 调用，重复启动返回
 `ErrServerRunning`。[服务端指南](docs/zh-CN/http.md)介绍了上传限制、SSE 写超时、响应完成回调和 OpenAPI 媒体类型。

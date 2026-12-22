@@ -2,7 +2,6 @@ package http
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -84,7 +83,7 @@ func BenchmarkLazyBodyDecode_FullFlow(b *testing.B) {
 
 		// 完整流程：调用 Data() 解码
 		// Full flow: call Data() to decode
-		data, _ := typedReq.Data(context.Background())
+		data, _ := typedReq.Data()
 		_ = data.Name
 	}
 }
@@ -133,13 +132,13 @@ func BenchmarkLazyBodyDecode_CachedAccess(b *testing.B) {
 
 	// 首次解码
 	// First decode
-	_, _ = typedReq.Data(context.Background())
+	_, _ = typedReq.Data()
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		// 后续访问应使用缓存
 		// Subsequent accesses should use cache
-		data, _ := typedReq.Data(context.Background())
+		data, _ := typedReq.Data()
 		_ = data.Name
 	}
 }
@@ -313,7 +312,7 @@ func BenchmarkRequestOf_SmallBody(b *testing.B) {
 		req := &Request{Raw: rawReq}
 		typedReq := NewRequestOf[User](req)
 
-		data, _ := typedReq.Data(context.Background())
+		data, _ := typedReq.Data()
 		_ = data.Name
 	}
 }
@@ -353,7 +352,7 @@ func BenchmarkRequestOf_LargeBody(b *testing.B) {
 		req := &Request{Raw: rawReq}
 		typedReq := NewRequestOf[Batch](req)
 
-		data, _ := typedReq.Data(context.Background())
+		data, _ := typedReq.Data()
 		_ = data.Records
 	}
 }
@@ -383,7 +382,7 @@ func BenchmarkRequestOf_NestedStruct(b *testing.B) {
 		req := &Request{Raw: rawReq}
 		typedReq := NewRequestOf[User](req)
 
-		data, _ := typedReq.Data(context.Background())
+		data, _ := typedReq.Data()
 		_ = data.Address.City
 	}
 }

@@ -54,6 +54,8 @@ import (
 ```
 
 [Usage](docs/usage.md) contains complete runnable HTTP and in-memory cache examples.
+Typed HTTP routes decode request bodies lazily through `RequestOf.Data()`, which uses
+the context shared by the handler and request. See the [HTTP server guide](docs/http.md#request-context).
 
 Each HTTP server accepts one active `Run` or `Serve` call. A second start returns
 `ErrServerRunning`. The [server guide](docs/http.md) covers upload limits,

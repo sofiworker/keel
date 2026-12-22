@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"sync"
 )
 
@@ -74,19 +73,19 @@ type lazyBodyData[T BodyConstraint] struct {
 	req         *Request
 }
 
-// Data 返回请求体数据，首次调用时解码并缓存。
-// Data returns the request body data, decoding and caching on first call.
+// Data 返回请求体数据，首次调用时用 Request.Context() 解码并缓存。
+// Data returns the request body data, decoding once with Request.Context().
 //
 // 后续调用直接返回缓存结果，不重复解码。
 // Subsequent calls return the cached result without re-decoding.
-func (r *RequestOf[T]) Data(ctx context.Context) (T, error) {
+func (r *RequestOf[T]) Data() (T, error) {
 	if r.lazyBody == nil {
 		var zero T
 		return zero, nil
 	}
 	r.lazyBody.decodeOnce.Do(func() {
 		if r.lazyBody.decoder != nil {
-			r.lazyBody.data, r.lazyBody.decodeError = r.lazyBody.decoder.Decode(ctx, r.lazyBody.req)
+			r.lazyBody.data, r.lazyBody.decodeError = r.lazyBody.decoder.Decode(r.lazyBody.req.Context(), r.lazyBody.req)
 		}
 	})
 	return r.lazyBody.data, r.lazyBody.decodeError

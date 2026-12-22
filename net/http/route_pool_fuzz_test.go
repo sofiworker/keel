@@ -23,7 +23,7 @@ func FuzzCompiledEndpointBody(f *testing.F) {
 
 	s := NewServer(WithMaxBodyBytes(4))
 	if err := s.Register(Post("/echo", func(ctx context.Context, req RequestOf[routePoolBody]) (routePoolBody, error) {
-		return req.Data(ctx)
+		return req.Data()
 	}, WithUnlimitedBody())); err != nil {
 		f.Fatalf("Register failed: %v", err)
 	}

@@ -29,6 +29,18 @@ enabled := req.QueryValue("enabled").MustBool()
 
 `MustString`、`MustInt`、`MustInt64`、`MustFloat64` 和 `MustBool` 在参数缺失或格式不合法时 panic。外部输入应优先使用对应的错误返回方法或 `*Or` 方法。
 
+## 请求上下文
+
+中间件将派生后的 context 传给 `next` 后，下游 handler 的 `ctx`、`req.Context()` 和
+`req.Raw.Context()` 都会使用该 context。类型化请求体通过 `RequestOf.Data()` 惰性解码，
+解码器接收同一个请求 context：
+
+```go
+user, err := req.Data()
+```
+
+从 `req.Data(ctx)` 迁移时请移除参数。自定义 `Input.Decode` 的 `ctx` 参数也会收到当前请求 context。
+
 ## 性能选项
 
 默认配置保留请求路径校验、405/`Allow` 处理和请求体上限。对于已经由可信网关完成校验的流量，可以显式使用：

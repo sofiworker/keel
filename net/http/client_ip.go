@@ -96,10 +96,10 @@ func RealIP(opts ...RealIPOption) (Middleware, error) {
 	header := cfg.header
 	trusted := cfg.trusted
 	return func(next Handler) Handler {
+		next = syncRequestContext(next)
 		return func(ctx context.Context, req *Request, resp *Response) error {
 			ip := cipResolve(req.Raw, trusted, header)
-			nctx := context.WithValue(req.Raw.Context(), cipKey{}, ip)
-			req.Raw = req.Raw.WithContext(nctx)
+			nctx := context.WithValue(ctx, cipKey{}, ip)
 			return next(nctx, req, resp)
 		}
 	}, nil
@@ -112,7 +112,7 @@ func ClientIP(req *Request) string {
 	if req == nil || req.Raw == nil {
 		return ""
 	}
-	if v, ok := req.Raw.Context().Value(cipKey{}).(string); ok && v != "" {
+	if v, ok := req.Context().Value(cipKey{}).(string); ok && v != "" {
 		return v
 	}
 	return cipHost(req.Raw.RemoteAddr)

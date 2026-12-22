@@ -2,7 +2,6 @@ package http
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"math"
 	"net/http/httptest"
@@ -186,7 +185,7 @@ func FuzzJSONDecode(f *testing.F) {
 
 		// 尝试解码
 		// Attempt to decode
-		data, err := typedReq.Data(context.Background())
+		data, err := typedReq.Data()
 
 		// 如果成功解码，验证数据可以重新序列化
 		// If successfully decoded, verify data can be re-serialized
@@ -211,7 +210,7 @@ func FuzzJSONDecode(f *testing.F) {
 
 		// 验证多次调用返回相同结果（缓存测试）
 		// Verify multiple calls return same result (cache test)
-		data2, err2 := typedReq.Data(context.Background())
+		data2, err2 := typedReq.Data()
 		if (err == nil) != (err2 == nil) {
 			t.Errorf("second call has different error status")
 		}

@@ -145,7 +145,7 @@ func TestDecompressBombTypedRoute(t *testing.T) {
 	s := NewServer()
 	s.Use(Decompress(WithDecompressMaxBytes(1024)))
 	err := s.Register(Post("/j", func(ctx context.Context, r RequestOf[in]) (string, error) {
-		if _, err := r.Data(ctx); err != nil {
+		if _, err := r.Data(); err != nil {
 			return "", err
 		}
 		return "ok", nil

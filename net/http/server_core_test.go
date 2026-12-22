@@ -657,7 +657,7 @@ func TestCoreBodyLimit(t *testing.T) {
 			name: "typed JSON 超限 413 / typed JSON over limit",
 			opts: []ServerOption{WithMaxBodyBytes(8)},
 			route: Post("/x", func(ctx context.Context, r RequestOf[coreUser]) (string, error) {
-				u, err := r.Data(ctx)
+				u, err := r.Data()
 				return u.Name, err
 			}),
 			body: `{"name":"` + big + `"}`, wantStatus: 413,
