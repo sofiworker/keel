@@ -225,6 +225,10 @@ httpSrv := &http.Server{Handler: echoHandler}
 _ = httpSrv.Serve(ln) // consumed directly by net/http
 ```
 
+Closing the listener stops new accepts and releases connections still queued
+for `Accept`. Connections already returned by `Accept` remain usable. The
+reactor shuts down after those connections close.
+
 ## Benchmarks
 
 `go test -bench 'Echo' ./net/` compares the net reactor against stdlib net

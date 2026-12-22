@@ -1,7 +1,6 @@
 package net
 
 import (
-	"context"
 	"fmt"
 	stdnet "net"
 	"sync"
@@ -27,7 +26,8 @@ func listenWithTimeout(addr string, timeout time.Duration, opts ...ServerOption)
 		l.mu.Lock()
 		l.serveErr = err
 		l.mu.Unlock()
-		l.once.Do(func() { close(l.closed) })
+		l.closedOnce.Do(func() { close(l.closed) })
+		_ = l.Close()
 	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -48,12 +48,13 @@ func listenWithTimeout(addr string, timeout time.Duration, opts ...ServerOption)
 // engineListener 是引擎驱动的 stdnet.Listener 实现。
 // engineListener is the engine-driven stdnet.Listener implementation.
 type engineListener struct {
-	srv      *Server
-	ch       chan stdnet.Conn
-	once     sync.Once
-	closed   chan struct{}
-	mu       sync.Mutex
-	serveErr error
+	srv        *Server
+	ch         chan stdnet.Conn
+	closeOnce  sync.Once
+	closedOnce sync.Once
+	closed     chan struct{}
+	mu         sync.Mutex
+	serveErr   error
 }
 
 // Accept 返回下一个引擎驱动连接；Close 后返回错误。
@@ -63,6 +64,9 @@ func (l *engineListener) Accept() (stdnet.Conn, error) {
 	case c := <-l.ch:
 		select {
 		case <-l.closed:
+			if c != nil {
+				_ = c.Close()
+			}
 			return nil, stdnet.ErrClosed
 		default:
 		}
@@ -79,14 +83,24 @@ func (l *engineListener) Accept() (stdnet.Conn, error) {
 	}
 }
 
-// Close 停止监听并关闭全部连接。
-// Close stops the listener and closes every conn.
+// Close 停止监听并回收排队的连接。已由 Accept 返回的连接仍由调用方关闭。
+// Close stops accepting and releases queued connections. The caller retains
+// ownership of connections already returned by Accept.
 func (l *engineListener) Close() error {
-	l.once.Do(func() {
-		close(l.closed)
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = l.srv.Stop(ctx)
+	l.closeOnce.Do(func() {
+		l.closedOnce.Do(func() { close(l.closed) })
+		// Stop the accept loop, then wait for any in-flight OnOpen to finish
+		// before closing its queue. OnBoot has already published closeLn.
+		s := l.srv
+		s.stopAccepting()
+		close(l.ch)
+		for c := range l.ch {
+			_ = c.Close()
+		}
+		go func() {
+			s.connWG.Wait()
+			s.shutdown()
+		}()
 	})
 	return nil
 }

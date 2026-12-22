@@ -206,6 +206,9 @@ httpSrv := &http.Server{Handler: echoHandler}
 _ = httpSrv.Serve(ln) // net/http 直接消费
 ```
 
+关闭 listener 会停止接收新连接并释放仍在 `Accept` 队列中的连接。已经由
+`Accept` 返回的连接仍可使用；这些连接全部关闭后 reactor 才会退出。
+
 ## 基准
 
 `go test -bench 'Echo' ./net/` 对比 net reactor 与标准库 net 的回显往返。

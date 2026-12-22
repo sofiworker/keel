@@ -81,6 +81,10 @@ type Server struct {
 	addr    stdnet.Addr
 	closeLn func()
 
+	acceptMu       sync.Mutex
+	listenerClosed atomic.Bool
+	connWG         sync.WaitGroup
+
 	stopping chan struct{}
 	stopOnce sync.Once
 	done     chan struct{}
@@ -179,17 +183,28 @@ func (s *Server) Stop(ctx context.Context) error {
 func (s *Server) shutdown() {
 	s.stopOnce.Do(func() {
 		close(s.stopping)
+		s.stopAccepting()
 		s.addrMu.Lock()
-		closeLn, engine := s.closeLn, s.engine
+		engine := s.engine
 		s.addrMu.Unlock()
-		if closeLn != nil {
-			closeLn()
-		}
 		s.closeAllConns()
 		if engine != nil {
 			_ = engine.Close()
 		}
 	})
+}
+
+// stopAccepting serializes listener shutdown with connection registration.
+func (s *Server) stopAccepting() {
+	s.acceptMu.Lock()
+	defer s.acceptMu.Unlock()
+	s.listenerClosed.Store(true)
+	s.addrMu.Lock()
+	closeLn := s.closeLn
+	s.addrMu.Unlock()
+	if closeLn != nil {
+		closeLn()
+	}
 }
 
 // Addr 返回监听地址；Serve 前为 nil。

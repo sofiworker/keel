@@ -36,7 +36,10 @@ func (s *Server) serveImpl(addr string) error {
 		return err
 	}
 	s.addrMu.Lock()
-	s.closeLn = sync.OnceFunc(func() { _ = unix.Close(fd) })
+	s.closeLn = sync.OnceFunc(func() {
+		_ = s.engine.Delete(fd)
+		_ = unix.Close(fd)
+	})
 	s.addr = listenAddr(fd)
 	s.addrMu.Unlock()
 	defer s.closeLn()
@@ -143,10 +146,12 @@ func sockaddrToTCPAddr(sa unix.Sockaddr) stdnet.Addr {
 // onAccept 处理监听 fd 的读就绪：循环 accept 直到 EAGAIN。
 // onAccept handles listen-fd readiness: accept in a loop until EAGAIN.
 func (s *Server) onAccept(ev poller.Event) {
+	s.acceptMu.Lock()
+	defer s.acceptMu.Unlock()
 	if ev.Hup || ev.Err != nil {
 		return
 	}
-	for {
+	for !s.listenerClosed.Load() {
 		fd, sa, err := acceptConn(ev.FD)
 		if err != nil {
 			if err == unix.EAGAIN || err == unix.EWOULDBLOCK || err == unix.EBADF || err == unix.EINVAL {
@@ -160,6 +165,7 @@ func (s *Server) onAccept(ev poller.Event) {
 			unix.Close(fd)
 			continue
 		}
+		s.connWG.Add(1)
 		s.conns.Store(c.ID(), c)
 		out, action := s.handler.OnOpen(c)
 		if len(out) > 0 {
@@ -192,7 +198,7 @@ type conn struct {
 	inbound       *poller.RingBuffer
 	outbound      []byte
 	readWait      chan struct{}
-	done          chan struct{}
+	readers       int
 	readDeadline  time.Time
 	writeDeadline time.Time
 	local, remote stdnet.Addr
@@ -214,7 +220,6 @@ func (s *Server) newConn(fd int, sa unix.Sockaddr) (*conn, error) {
 		cancel:   cancel,
 		inbound:  poller.NewRingBuffer(64 * 1024),
 		readWait: make(chan struct{}, 1),
-		done:     make(chan struct{}),
 		remote:   sockaddrToTCPAddr(sa),
 	}
 	if lsa, err := unix.Getsockname(fd); err == nil {
@@ -249,12 +254,9 @@ func (c *conn) onReadable(ev poller.Event) {
 		c.mu.Lock()
 		if !c.closed {
 			c.inbound.Write(buf[:n])
+			c.notifyRead()
 		}
 		c.mu.Unlock()
-		select {
-		case c.readWait <- struct{}{}:
-		default:
-		}
 	}
 	if err != nil && err != unix.EAGAIN && err != unix.EWOULDBLOCK {
 		if err == io.EOF {
@@ -324,63 +326,54 @@ func (c *conn) closeWith(err error) {
 	_ = c.server.engine.Delete(c.fd)
 	_ = unix.Close(c.fd)
 	c.cancel()
-	close(c.done)
+	close(c.readWait)
 	c.mu.Unlock()
 
 	c.server.conns.Delete(c.id)
 	c.server.handler.OnClose(c, err)
+	c.server.connWG.Done()
 }
 
 // Read 实现 stdnet.Conn：有数据即返回，否则等待数据/截止/关闭。
 // Read implements stdnet.Conn: returns buffered data or waits for data,
 // deadline, or close.
 func (c *conn) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for {
-		c.mu.Lock()
 		if c.closed {
 			err := c.closeErr
-			c.mu.Unlock()
 			if err == nil {
 				err = stdnet.ErrClosed
 			}
 			return 0, err
 		}
-		if c.inbound.Len() > 0 {
-			n := c.inbound.Read(p)
-			c.mu.Unlock()
-			return n, nil
-		}
 		dl := c.readDeadline
-		wait := c.readWait
-		done := c.done
-		c.mu.Unlock()
-
-		if !dl.IsZero() && time.Now().After(dl) {
+		if !dl.IsZero() && !time.Now().Before(dl) {
 			return 0, os.ErrDeadlineExceeded
 		}
+		if c.inbound.Len() > 0 {
+			return c.inbound.Read(p), nil
+		}
+		wait := c.readWait
+		c.readers++
+		c.mu.Unlock()
 		if dl.IsZero() {
+			<-wait
+		} else {
+			timer := time.NewTimer(time.Until(dl))
 			select {
 			case <-wait:
-			case <-done:
+				timer.Stop()
+			case <-timer.C:
 			}
-			continue
 		}
-		timer := time.NewTimer(time.Until(dl))
-		select {
-		case <-wait:
-			timer.Stop()
-		case <-timer.C:
-			c.mu.Lock()
-			if c.inbound.Len() > 0 {
-				n := c.inbound.Read(p)
-				c.mu.Unlock()
-				return n, nil
-			}
-			c.mu.Unlock()
-			return 0, os.ErrDeadlineExceeded
-		case <-done:
-			timer.Stop()
-		}
+		// A timer may race with a deadline change. Check the current state again.
+		c.mu.Lock()
+		c.readers--
 	}
 }
 
@@ -432,8 +425,12 @@ func (c *conn) Close() error {
 // SetDeadline sets both read and write deadlines.
 func (c *conn) SetDeadline(t time.Time) error {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return stdnet.ErrClosed
+	}
 	c.readDeadline, c.writeDeadline = t, t
-	c.mu.Unlock()
+	c.notifyRead()
 	return nil
 }
 
@@ -441,17 +438,41 @@ func (c *conn) SetDeadline(t time.Time) error {
 // SetReadDeadline sets the read deadline.
 func (c *conn) SetReadDeadline(t time.Time) error {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return stdnet.ErrClosed
+	}
 	c.readDeadline = t
-	c.mu.Unlock()
+	c.notifyRead()
 	return nil
+}
+
+// notifyRead runs under mu. Reuse the channel for the usual single reader
+// and broadcast when several pending reads must recheck the same deadline.
+func (c *conn) notifyRead() {
+	switch c.readers {
+	case 0:
+		return
+	case 1:
+		select {
+		case c.readWait <- struct{}{}:
+		default:
+		}
+	default:
+		close(c.readWait)
+		c.readWait = make(chan struct{}, 1)
+	}
 }
 
 // SetWriteDeadline 设置写截止。
 // SetWriteDeadline sets the write deadline.
 func (c *conn) SetWriteDeadline(t time.Time) error {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return stdnet.ErrClosed
+	}
 	c.writeDeadline = t
-	c.mu.Unlock()
 	return nil
 }
 

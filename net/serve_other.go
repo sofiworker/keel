@@ -83,6 +83,11 @@ func (s *Server) serveImpl(addr string) error {
 		case <-s.stopping:
 			return nil
 		case err := <-acceptErr:
+			if s.listenerClosed.Load() {
+				// The accept worker has exited. Keep serving accepted connections.
+				acceptErr = nil
+				continue
+			}
 			if errors.Is(err, stdnet.ErrClosed) {
 				return nil
 			}
@@ -131,6 +136,13 @@ func (s *Server) serveImpl(addr string) error {
 
 // A listener handed to net/http has its own readers and needs no read-ahead.
 func (s *Server) openConn(raw stdnet.Conn, events chan<- func(), workers *sync.WaitGroup) {
+	s.acceptMu.Lock()
+	if s.listenerClosed.Load() {
+		_ = raw.Close()
+		s.acceptMu.Unlock()
+		return
+	}
+	s.connWG.Add(1)
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &conn{Conn: raw, server: s, id: s.nextID.Add(1), ctx: ctx, cancel: cancel, changed: make(chan struct{})}
 	if _, pass := s.handler.(*passthroughHandler); !pass {
@@ -139,6 +151,7 @@ func (s *Server) openConn(raw stdnet.Conn, events chan<- func(), workers *sync.W
 	s.conns.Store(c.id, c)
 	select {
 	case <-s.stopping:
+		s.acceptMu.Unlock()
 		_ = c.Close()
 		return
 	default:
@@ -146,10 +159,12 @@ func (s *Server) openConn(raw stdnet.Conn, events chan<- func(), workers *sync.W
 	out, action := s.handler.OnOpen(c)
 	if len(out) > 0 {
 		if _, err := c.Write(out); err != nil {
+			s.acceptMu.Unlock()
 			c.closeWith(err)
 			return
 		}
 	}
+	s.acceptMu.Unlock()
 	c.apply(action)
 	if c.inbound != nil && !c.closed.Load() {
 		workers.Go(func() { c.readLoop(events) })
@@ -181,6 +196,7 @@ func (c *conn) closeWith(err error) {
 	_ = c.Conn.Close()
 	c.server.conns.Delete(c.id)
 	c.server.handler.OnClose(c, err)
+	c.server.connWG.Done()
 }
 
 func (c *conn) apply(action Action) {
