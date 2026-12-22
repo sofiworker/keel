@@ -12,7 +12,7 @@ import (
 	oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
 )
 
-var ErrInvalidConfig = errors.New("gotel/otlp: invalid configuration")
+var ErrInvalidConfig = errors.New("otel/otlp: invalid configuration")
 
 type Protocol string
 

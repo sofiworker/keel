@@ -24,11 +24,11 @@ func TestNestedTxUsesSavepoint(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO users").
 		WithArgs(1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(regexp.QuoteMeta("RELEASE SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("RELEASE SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	err := db.TxContext(ctx, func(tx *Tx) error {
@@ -46,11 +46,11 @@ func TestNestedTxRollbackToSavepoint(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO users").
 		WithArgs(1).
 		WillReturnError(errors.New("boom"))
-	mock.ExpectExec(regexp.QuoteMeta("ROLLBACK TO SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("ROLLBACK TO SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 
 	err := db.TxContext(ctx, func(tx *Tx) error {
@@ -125,11 +125,11 @@ func TestNestedDialectUsesSavepointWhenSupported(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO users").
 		WithArgs(1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(regexp.QuoteMeta("RELEASE SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("RELEASE SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	err = db.TxContext(ctx, func(tx *Tx) error {

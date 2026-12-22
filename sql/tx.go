@@ -46,7 +46,7 @@ func newTx(txx *sqlx.Tx, db *DB, level int, opts TxOptions) *Tx {
 }
 
 func defaultSavepointNamer(level int) string {
-	return fmt.Sprintf("gsql_sp_%d", level)
+	return fmt.Sprintf("db_sp_%d", level)
 }
 
 func (tx *Tx) Builder() *Builder {
@@ -72,11 +72,11 @@ func (tx *Tx) NestedTxContext(ctx context.Context, fn func(*Tx) error, _ ...TxOp
 	case NestedReuse:
 		return fn(nested)
 	case NestedError:
-		return fmt.Errorf("gsql: nested transaction is disabled for driver %s", tx.db.driverName)
+		return fmt.Errorf("sql: nested transaction is disabled for driver %s", tx.db.driverName)
 	case NestedSavepoint:
 		// continue with savepoint
 	default:
-		return fmt.Errorf("gsql: unknown nested strategy")
+		return fmt.Errorf("sql: unknown nested strategy")
 	}
 
 	spName := tx.namer(nestedLevel)
@@ -120,7 +120,7 @@ func (tx *Tx) execRelease(ctx context.Context, name string) error {
 // Commit 仅允许最外层事务调用。
 func (tx *Tx) Commit() error {
 	if tx.level > 0 {
-		return fmt.Errorf("gsql: cannot commit nested transaction")
+		return fmt.Errorf("sql: cannot commit nested transaction")
 	}
 	return tx.Tx.Commit()
 }
@@ -128,7 +128,7 @@ func (tx *Tx) Commit() error {
 // Rollback 仅允许最外层事务调用。
 func (tx *Tx) Rollback() error {
 	if tx.level > 0 {
-		return fmt.Errorf("gsql: cannot rollback nested transaction")
+		return fmt.Errorf("sql: cannot rollback nested transaction")
 	}
 	return tx.Tx.Rollback()
 }

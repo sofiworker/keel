@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"strings"
 	"testing"
 )
@@ -46,7 +46,7 @@ func decEchoServer(t *testing.T, opts ...DecompressOption) *Server {
 	t.Helper()
 	s := NewServer()
 	s.Use(Decompress(opts...))
-	err := s.Register(Raw(http.MethodPost, "/x", func(_ context.Context, req *Request, resp *Response) error {
+	err := s.Register(Raw(stdhttp.MethodPost, "/x", func(_ context.Context, req *Request, resp *Response) error {
 		if req.Raw.Header.Get("X-Plain") == "" {
 			if req.Raw.Header.Get("Content-Encoding") != "" || req.Raw.Header.Get("Content-Length") != "" {
 				t.Errorf("headers not cleaned: %v", req.Raw.Header)
@@ -107,7 +107,7 @@ func TestDecompressNoEncodingPassThrough(t *testing.T) {
 func TestDecompressUnsupported415(t *testing.T) {
 	for _, enc := range []string{"br", "gzip, zstd", "compress"} {
 		rec := coreDo(decEchoServer(t), "POST", "/x", "data", "Content-Encoding", enc)
-		if rec.Code != http.StatusUnsupportedMediaType {
+		if rec.Code != stdhttp.StatusUnsupportedMediaType {
 			t.Errorf("%s: code = %d", enc, rec.Code)
 		}
 		if rec.Header().Get("Accept-Encoding") == "" {
@@ -115,7 +115,7 @@ func TestDecompressUnsupported415(t *testing.T) {
 		}
 	}
 	rec := coreDo(decEchoServer(t), "POST", "/x", "data", "Content-Encoding", "gzip,gzip,gzip,gzip,gzip")
-	if rec.Code != http.StatusUnsupportedMediaType {
+	if rec.Code != stdhttp.StatusUnsupportedMediaType {
 		t.Errorf("too many layers: code = %d", rec.Code)
 	}
 }
@@ -128,7 +128,7 @@ func TestDecompressBomb413(t *testing.T) {
 	}
 	s := decEchoServer(t, WithDecompressMaxBytes(64<<10))
 	rec := coreDo(s, "POST", "/x", body, "Content-Encoding", "gzip")
-	if rec.Code != http.StatusRequestEntityTooLarge {
+	if rec.Code != stdhttp.StatusRequestEntityTooLarge {
 		t.Fatalf("code = %d", rec.Code)
 	}
 	// 恰好等于上限则放行 / exactly at the cap is allowed
@@ -155,7 +155,7 @@ func TestDecompressBombTypedRoute(t *testing.T) {
 	}
 	big := `{"pad":"` + strings.Repeat("a", 1<<20) + `"}`
 	rec := coreDo(s, "POST", "/j", decGzip(t, big), "Content-Encoding", "gzip", "Content-Type", "application/json")
-	if rec.Code != http.StatusRequestEntityTooLarge {
+	if rec.Code != stdhttp.StatusRequestEntityTooLarge {
 		t.Fatalf("code = %d body=%s", rec.Code, rec.Body.String())
 	}
 	small := `{"pad":"x"}`
@@ -175,7 +175,7 @@ func TestDecompressCorrupt400(t *testing.T) {
 	for name, body := range tests {
 		t.Run(name, func(t *testing.T) {
 			rec := coreDo(s, "POST", "/x", body, "Content-Encoding", "gzip")
-			if rec.Code != http.StatusBadRequest {
+			if rec.Code != stdhttp.StatusBadRequest {
 				t.Fatalf("code = %d", rec.Code)
 			}
 		})
@@ -194,7 +194,7 @@ func TestDecompressBodyErrors(t *testing.T) {
 	if _, err := io.ReadAll(b); !errors.Is(err, boom) || errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("err = %v", err)
 	}
-	var mbe *http.MaxBytesError
+	var mbe *stdhttp.MaxBytesError
 	b = &decBody{src: io.NopCloser(strings.NewReader(decGzip(t, strings.Repeat("a", 500)))), layers: []string{"gzip"}, max: 10}
 	n, err := io.Copy(io.Discard, b)
 	if !errors.As(err, &mbe) || n != 0 || mbe.Limit != 10 {
@@ -208,3 +208,37 @@ func TestDecompressBodyErrors(t *testing.T) {
 type decErrReader struct{ err error }
 
 func (e decErrReader) Read([]byte) (int, error) { return 0, e.err }
+
+func TestDecompressIndependentLimits(t *testing.T) {
+	plain := strings.Repeat("a", 500)
+	body := decGzip(t, plain)
+	wire, decoded := int64(len(body)), int64(len(plain))
+	for _, scope := range []string{"global", "route"} {
+		for _, tc := range []struct {
+			name          string
+			wire, decoded int64
+			want          int
+		}{
+			{"exact", wire, decoded, stdhttp.StatusOK},
+			{"wire", wire - 1, decoded, stdhttp.StatusRequestEntityTooLarge},
+			{"decoded", wire, decoded - 1, stdhttp.StatusRequestEntityTooLarge},
+		} {
+			t.Run(scope+"/"+tc.name, func(t *testing.T) {
+				s := NewServer(WithMaxBodyBytes(1))
+				mw := Decompress(WithDecompressMaxBytes(tc.decoded))
+				if scope == "global" {
+					s.Use(mw)
+				} else {
+					s.With(WithMiddleware(mw))
+				}
+				if err := s.Register(Raw("POST", "/x", coreReadAll(), WithBodyLimit(tc.wire))); err != nil {
+					t.Fatal(err)
+				}
+				rec := coreDo(s, "POST", "/x", body, "Content-Encoding", "gzip")
+				if rec.Code != tc.want || (rec.Code == 200 && rec.Body.String() != "500") {
+					t.Fatalf("code = %d, body = %q", rec.Code, rec.Body.String())
+				}
+			})
+		}
+	}
+}

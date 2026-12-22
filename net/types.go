@@ -1,12 +1,12 @@
-// Package gnet 提供事件驱动的 TCP 服务器和协议识别。
-// Package gnet provides a TCP reactor and protocol detection. It uses epoll
+// Package net 提供事件驱动的 TCP 服务器和协议识别。
+// Package net provides a TCP reactor and protocol detection. It uses epoll
 // on Linux, kqueue on BSD and macOS, and Go's netpoller elsewhere.
-package gnet
+package net
 
 import (
 	"context"
 	"log"
-	"net"
+	stdnet "net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,22 +42,22 @@ type EventHandler interface {
 	OnTick() (delay time.Duration, action Action)
 }
 
-// Conn 是 reactor 连接：满足 net.Conn，可直接被 mux/codec 与第三方
+// Conn 是 reactor 连接：满足 stdnet.Conn，可直接被 mux/codec 与第三方
 // 生态（http/quic/yamux）消费。
 //
-// Conn is a reactor connection: it satisfies net.Conn and can be consumed
+// Conn is a reactor connection: it satisfies stdnet.Conn and can be consumed
 // directly by mux/codec and third-party ecosystems (http/quic/yamux).
 type Conn interface {
-	net.Conn
+	stdnet.Conn
 	ID() int64
 	Context() context.Context
 }
 
-// Logger 是 gnet 的最小日志接口；默认标准库实现，可用 WithLogger 注入
-// glog 等适配。
+// Logger 是 net 的最小日志接口；默认标准库实现，可用 WithLogger 注入
+// log 等适配。
 //
-// Logger is the minimal gnet logging interface; the stdlib default can be
-// replaced via WithLogger with a glog adapter.
+// Logger is the minimal net logging interface; the stdlib default can be
+// replaced via WithLogger with a log adapter.
 type Logger interface {
 	Printf(format string, args ...any)
 }
@@ -78,7 +78,7 @@ type Server struct {
 	pollInterval time.Duration // <0 阻塞；0 busy-poll；>0 定时轮询
 
 	addrMu  sync.Mutex
-	addr    net.Addr
+	addr    stdnet.Addr
 	closeLn func()
 
 	stopping chan struct{}
@@ -118,12 +118,12 @@ func WithReadBufferSize(n int) ServerOption {
 	}
 }
 
-// WithPollInterval 设置引擎等待模式（仅引擎由 gnet 创建时生效）：
+// WithPollInterval 设置引擎等待模式（仅引擎由 net 创建时生效）：
 // <0 阻塞等待（默认，真实硬件上唤醒为 µs 级）；0 busy-poll（空闲让出
 // CPU，换取最低唤醒延迟，适用于虚拟化等内核线程唤醒昂贵的环境）；
 // >0 定时轮询。
 //
-// WithPollInterval sets the engine wait mode (only when gnet creates the
+// WithPollInterval sets the engine wait mode (only when net creates the
 // engine): <0 blocking (default; µs wakeups on real hardware), 0 busy-poll
 // (yield when idle, lowest wake latency on virtualization where kernel
 // thread wakeups are expensive), >0 timed polling.
@@ -155,7 +155,7 @@ func New(h EventHandler, opts ...ServerOption) *Server {
 // called once; calling Stop from a callback requires a goroutine.
 func (s *Server) Serve(addr string) error {
 	if !s.started.CompareAndSwap(false, true) {
-		return net.ErrClosed
+		return stdnet.ErrClosed
 	}
 	err := s.serveImpl(addr)
 	s.serveErr = err
@@ -194,7 +194,7 @@ func (s *Server) shutdown() {
 
 // Addr 返回监听地址；Serve 前为 nil。
 // Addr returns the listen address; nil before Serve.
-func (s *Server) Addr() net.Addr {
+func (s *Server) Addr() stdnet.Addr {
 	s.addrMu.Lock()
 	defer s.addrMu.Unlock()
 	return s.addr

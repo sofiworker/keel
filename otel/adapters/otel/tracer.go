@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
 
-var ErrInvalidSpanContext = errors.New("gotel/otel: invalid span context")
+var ErrInvalidSpanContext = errors.New("otel/otel: invalid span context")
 
 type Tracer struct {
 	tracer     trace.Tracer
@@ -21,7 +21,7 @@ type Tracer struct {
 type tracerConfig struct{ propagator propagation.TextMapPropagator }
 type TracerOption func(*tracerConfig)
 
-var _ gotel.Tracer = (*Tracer)(nil)
+var _ keelotel.Tracer = (*Tracer)(nil)
 
 func WithPropagator(propagator propagation.TextMapPropagator) TracerOption {
 	return func(c *tracerConfig) { c.propagator = propagator }
@@ -40,10 +40,10 @@ func NewTracer(tracer trace.Tracer, opts ...TracerOption) (*Tracer, error) {
 	return &Tracer{tracer: tracer, propagator: c.propagator}, nil
 }
 
-func (t *Tracer) Start(ctx context.Context, name string, opts ...gotel.SpanStartOption) (context.Context, gotel.Span) {
-	c := gotel.NewSpanStartConfig(opts...)
+func (t *Tracer) Start(ctx context.Context, name string, opts ...keelotel.SpanStartOption) (context.Context, keelotel.Span) {
+	c := keelotel.NewSpanStartConfig(opts...)
 	kind := trace.SpanKindInternal
-	if c.Kind >= gotel.SpanKindInternal && c.Kind <= gotel.SpanKindConsumer {
+	if c.Kind >= keelotel.SpanKindInternal && c.Kind <= keelotel.SpanKindConsumer {
 		kind = trace.SpanKind(c.Kind + 1)
 	}
 	spanOpts := []trace.SpanStartOption{trace.WithSpanKind(kind), trace.WithAttributes(attributes(c.Attributes)...)}
@@ -54,7 +54,7 @@ func (t *Tracer) Start(ctx context.Context, name string, opts ...gotel.SpanStart
 	return ctx, &span{span: s}
 }
 
-func (t *Tracer) Extract(ctx context.Context, carrier gotel.TextMapCarrier) (context.Context, gotel.SpanContext) {
+func (t *Tracer) Extract(ctx context.Context, carrier keelotel.TextMapCarrier) (context.Context, keelotel.SpanContext) {
 	if carrier != nil {
 		ctx = t.propagator.Extract(ctx, carrier)
 	}
@@ -65,7 +65,7 @@ func (t *Tracer) Extract(ctx context.Context, carrier gotel.TextMapCarrier) (con
 	return ctx, spanContext{SpanContext: sc}
 }
 
-func (t *Tracer) Inject(ctx context.Context, carrier gotel.TextMapCarrier, sc gotel.SpanContext) error {
+func (t *Tracer) Inject(ctx context.Context, carrier keelotel.TextMapCarrier, sc keelotel.SpanContext) error {
 	if carrier == nil {
 		return fmt.Errorf("%w: nil carrier", ErrInvalidConfig)
 	}
@@ -99,26 +99,26 @@ func (t *Tracer) Inject(ctx context.Context, carrier gotel.TextMapCarrier, sc go
 
 type span struct{ span trace.Span }
 
-func (s *span) Context() gotel.SpanContext            { return spanContext{SpanContext: s.span.SpanContext()} }
-func (s *span) SetAttributes(attrs ...gotel.KeyValue) { s.span.SetAttributes(attributes(attrs)...) }
-func (s *span) SetStatus(code gotel.StatusCode, description string) {
+func (s *span) Context() keelotel.SpanContext            { return spanContext{SpanContext: s.span.SpanContext()} }
+func (s *span) SetAttributes(attrs ...keelotel.KeyValue) { s.span.SetAttributes(attributes(attrs)...) }
+func (s *span) SetStatus(code keelotel.StatusCode, description string) {
 	status := codes.Unset
 	switch code {
-	case gotel.StatusCodeOk:
+	case keelotel.StatusCodeOk:
 		status = codes.Ok
-	case gotel.StatusCodeError:
+	case keelotel.StatusCodeError:
 		status = codes.Error
 	}
 	s.span.SetStatus(status, description)
 }
-func (s *span) RecordError(err error, attrs ...gotel.KeyValue) {
+func (s *span) RecordError(err error, attrs ...keelotel.KeyValue) {
 	s.span.RecordError(err, trace.WithAttributes(attributes(attrs)...))
 }
-func (s *span) AddEvent(name string, attrs ...gotel.KeyValue) {
+func (s *span) AddEvent(name string, attrs ...keelotel.KeyValue) {
 	s.span.AddEvent(name, trace.WithAttributes(attributes(attrs)...))
 }
-func (s *span) End(opts ...gotel.SpanEndOption) {
-	c := gotel.NewSpanEndConfig(opts...)
+func (s *span) End(opts ...keelotel.SpanEndOption) {
+	c := keelotel.NewSpanEndConfig(opts...)
 	if c.Timestamp.IsZero() {
 		s.span.End()
 		return

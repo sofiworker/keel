@@ -1,6 +1,6 @@
 //go:build linux
 
-package gnet
+package net
 
 import (
 	"golang.org/x/sys/unix"

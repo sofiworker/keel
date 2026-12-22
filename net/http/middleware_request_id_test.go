@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -10,15 +10,15 @@ import (
 
 // ridServe 用给定中间件注册 GET /t 并发出请求。
 // ridServe registers GET /t with the given middleware and performs a request.
-func ridServe(t *testing.T, mw Middleware, h Handler, mutate func(*http.Request)) *httptest.ResponseRecorder {
+func ridServe(t *testing.T, mw Middleware, h Handler, mutate func(*stdhttp.Request)) *httptest.ResponseRecorder {
 	t.Helper()
 	s := NewServer()
 	s.Use(mw)
-	if err := s.Register(Route{Method: http.MethodGet, Path: "/t", compiledHandler: h}); err != nil {
+	if err := s.Register(Route{Method: stdhttp.MethodGet, Path: "/t", compiledHandler: h}); err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/t", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/t", nil)
 	if mutate != nil {
 		mutate(r)
 	}
@@ -46,7 +46,7 @@ func TestRequestID(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w := ridServe(t, RequestID(), h, func(r *http.Request) {
+			w := ridServe(t, RequestID(), h, func(r *stdhttp.Request) {
 				if tt.in != "" {
 					r.Header["X-Request-Id"] = []string{tt.in}
 				}
@@ -73,5 +73,20 @@ func TestRequestIDOptions(t *testing.T) {
 	}
 	if RequestIDFrom(context.Background()) != "" {
 		t.Fatal("expected empty")
+	}
+}
+
+func TestRequestIDUsesHandlerContext(t *testing.T) {
+	type key struct{}
+	ctx := context.WithValue(t.Context(), key{}, "upstream")
+	req := &Request{Raw: newTestReq()}
+	h := RequestID()(func(ctx context.Context, req *Request, _ *Response) error {
+		if req.Context() != ctx || req.Context().Value(key{}) != "upstream" || RequestIDFrom(ctx) == "" {
+			t.Fatal("handler and request must share the enriched context")
+		}
+		return nil
+	})
+	if err := h(ctx, req, newTestResp()); err != nil {
+		t.Fatal(err)
 	}
 }

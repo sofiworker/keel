@@ -1,4 +1,4 @@
-// Package gotel defines vendor-neutral tracing and metrics contracts using only
+// Package otel defines vendor-neutral tracing and metrics contracts using only
 // the standard library. Backend adapters live in separately versioned modules
-// under gotel/adapters; importing gotel never imports a vendor SDK.
-package gotel
+// under otel/adapters; importing otel never imports a vendor SDK.
+package otel

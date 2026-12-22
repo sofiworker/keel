@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"testing"
 )
 
@@ -30,7 +30,7 @@ func TestTypedBodyPoolIntegration(t *testing.T) {
 		Post("/echo", func(ctx context.Context, req RequestOf[routePoolBody]) (routePoolBody, error) {
 			return req.Data(ctx)
 		}, WithUnlimitedBody()),
-		HandleAction(http.MethodPost, "/action", func(ctx context.Context, req RequestOf[routePoolBody]) error {
+		HandleAction(stdhttp.MethodPost, "/action", func(ctx context.Context, req RequestOf[routePoolBody]) error {
 			body, err := req.Data(ctx)
 			if err == nil {
 				actionName = body.Name
@@ -46,14 +46,14 @@ func TestTypedBodyPoolIntegration(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{name: "first valid endpoint", path: "/echo", body: `{"name":"first-value"}`, wantStatus: http.StatusOK, wantBody: `{"name":"first-value"}`},
-		{name: "second valid endpoint", path: "/echo", body: `{"name":"second-value"}`, wantStatus: http.StatusOK, wantBody: `{"name":"second-value"}`},
-		{name: "invalid endpoint", path: "/echo", body: `{`, wantStatus: http.StatusBadRequest},
-		{name: "valid after endpoint error", path: "/echo", body: `{"name":"after-error"}`, wantStatus: http.StatusOK, wantBody: `{"name":"after-error"}`},
+		{name: "first valid endpoint", path: "/echo", body: `{"name":"first-value"}`, wantStatus: stdhttp.StatusOK, wantBody: `{"name":"first-value"}`},
+		{name: "second valid endpoint", path: "/echo", body: `{"name":"second-value"}`, wantStatus: stdhttp.StatusOK, wantBody: `{"name":"second-value"}`},
+		{name: "invalid endpoint", path: "/echo", body: `{`, wantStatus: stdhttp.StatusBadRequest},
+		{name: "valid after endpoint error", path: "/echo", body: `{"name":"after-error"}`, wantStatus: stdhttp.StatusOK, wantBody: `{"name":"after-error"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := coreDo(s, http.MethodPost, tt.path, tt.body, "Content-Type", "application/json")
+			rec := coreDo(s, stdhttp.MethodPost, tt.path, tt.body, "Content-Type", "application/json")
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%q", rec.Code, tt.wantStatus, rec.Body.String())
 			}
@@ -69,14 +69,14 @@ func TestTypedBodyPoolIntegration(t *testing.T) {
 		wantStatus int
 		wantName   string
 	}{
-		{name: "valid action", body: `{"name":"action-value"}`, wantStatus: http.StatusNoContent, wantName: "action-value"},
-		{name: "invalid action", body: `{`, wantStatus: http.StatusBadRequest},
-		{name: "valid action after error", body: `{"name":"action-after-error"}`, wantStatus: http.StatusNoContent, wantName: "action-after-error"},
+		{name: "valid action", body: `{"name":"action-value"}`, wantStatus: stdhttp.StatusNoContent, wantName: "action-value"},
+		{name: "invalid action", body: `{`, wantStatus: stdhttp.StatusBadRequest},
+		{name: "valid action after error", body: `{"name":"action-after-error"}`, wantStatus: stdhttp.StatusNoContent, wantName: "action-after-error"},
 	}
 	for _, tt := range actionCases {
 		t.Run(tt.name, func(t *testing.T) {
 			actionName = ""
-			rec := coreDo(s, http.MethodPost, "/action", tt.body, "Content-Type", "application/json")
+			rec := coreDo(s, stdhttp.MethodPost, "/action", tt.body, "Content-Type", "application/json")
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d; body=%q", rec.Code, tt.wantStatus, rec.Body.String())
 			}

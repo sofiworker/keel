@@ -1,12 +1,12 @@
 //go:build !linux && !darwin && !freebsd && !netbsd && !openbsd && !dragonfly
 
-package gnet
+package net
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
+	stdnet "net"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -19,10 +19,10 @@ import (
 // readiness to the same dispatch loop, which serializes open, traffic and tick
 // callbacks. A supplied EventEngine can also host this loop via Wake.
 func (s *Server) serveImpl(addr string) error {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := stdnet.Listen("tcp", addr)
 	if err != nil {
 		s.shutdown()
-		return fmt.Errorf("gnet: listen %s: %w", addr, err)
+		return fmt.Errorf("net: listen %s: %w", addr, err)
 	}
 	defer ln.Close()
 	s.addrMu.Lock()
@@ -41,8 +41,8 @@ func (s *Server) serveImpl(addr string) error {
 
 	var workers sync.WaitGroup
 	events := make(chan func())
-	incoming := make(chan net.Conn)
-	var pending net.Conn
+	incoming := make(chan stdnet.Conn)
+	var pending stdnet.Conn
 	acceptErr := make(chan error, 1)
 	var pollDone chan error
 	if s.engine != nil {
@@ -83,10 +83,10 @@ func (s *Server) serveImpl(addr string) error {
 		case <-s.stopping:
 			return nil
 		case err := <-acceptErr:
-			if errors.Is(err, net.ErrClosed) {
+			if errors.Is(err, stdnet.ErrClosed) {
 				return nil
 			}
-			return fmt.Errorf("gnet: accept: %w", err)
+			return fmt.Errorf("net: accept: %w", err)
 		case err := <-pollDone:
 			pollDone = nil
 			return err
@@ -130,7 +130,7 @@ func (s *Server) serveImpl(addr string) error {
 }
 
 // A listener handed to net/http has its own readers and needs no read-ahead.
-func (s *Server) openConn(raw net.Conn, events chan<- func(), workers *sync.WaitGroup) {
+func (s *Server) openConn(raw stdnet.Conn, events chan<- func(), workers *sync.WaitGroup) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &conn{Conn: raw, server: s, id: s.nextID.Add(1), ctx: ctx, cancel: cancel, changed: make(chan struct{})}
 	if _, pass := s.handler.(*passthroughHandler); !pass {
@@ -157,7 +157,7 @@ func (s *Server) openConn(raw net.Conn, events chan<- func(), workers *sync.Wait
 }
 
 type conn struct {
-	net.Conn
+	stdnet.Conn
 	server   *Server
 	id       int64
 	ctx      context.Context
@@ -203,7 +203,7 @@ func (c *conn) Read(p []byte) (int, error) {
 		c.readMu.Lock()
 		if c.closed.Load() {
 			c.readMu.Unlock()
-			return 0, net.ErrClosed
+			return 0, stdnet.ErrClosed
 		}
 		if c.inbound.Len() > 0 {
 			n := c.inbound.Read(p)
@@ -247,7 +247,7 @@ func (c *conn) SetReadDeadline(t time.Time) error {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 	if c.closed.Load() {
-		return net.ErrClosed
+		return stdnet.ErrClosed
 	}
 	c.deadline = t
 	c.notify()

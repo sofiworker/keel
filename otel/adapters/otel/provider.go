@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -27,8 +27,8 @@ type Provider struct {
 }
 
 var (
-	_ gotel.Provider = (*Provider)(nil)
-	_ gotel.Flusher  = (*Provider)(nil)
+	_ keelotel.Provider = (*Provider)(nil)
+	_ keelotel.Flusher  = (*Provider)(nil)
 )
 
 func NewProvider(ctx context.Context, opts ...ProviderOption) (*Provider, error) {
@@ -37,7 +37,7 @@ func NewProvider(ctx context.Context, opts ...ProviderOption) (*Provider, error)
 	}
 	c, err := newProviderConfig(opts)
 	if err != nil {
-		return nil, fmt.Errorf("gotel/otel: provider options: %w", err)
+		return nil, fmt.Errorf("otel/otel: provider options: %w", err)
 	}
 	attrs := attributes(c.attributes)
 	if c.serviceName != "" {
@@ -48,7 +48,7 @@ func NewProvider(ctx context.Context, opts ...ProviderOption) (*Provider, error)
 	}
 	res, err := resource.Merge(c.resource, resource.NewSchemaless(attrs...))
 	if err != nil {
-		return nil, fmt.Errorf("gotel/otel: merge resource: %w", err)
+		return nil, fmt.Errorf("otel/otel: merge resource: %w", err)
 	}
 	traceOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res), sdktrace.WithSampler(c.sampler)}
 	var traceExporter *ownedSpanExporter

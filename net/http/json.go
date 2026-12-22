@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 
 	"github.com/sofiworker/keel/net/http/wire"
 )
@@ -28,12 +28,12 @@ func WriteJSON(resp *Response, status int, v any) error {
 //
 // 采用 server 端严格策略：Content-Type 必须为 application/json（缺省时放行），请求体必须
 // 恰好包含一个 JSON 值，拒绝空体与未知字段。错误统一为 HTTPError：415 表示媒体类型不符，
-// 413 表示超出 http.MaxBytesReader 限额，400 表示格式非法；底层错误保存在 Cause 中，
+// 413 表示超出 stdhttp.MaxBytesReader 限额，400 表示格式非法；底层错误保存在 Cause 中，
 // 可用 errors.Is(err, wire.ErrInvalidFormat) 判断。
 // It applies the server's strict policy: Content-Type must be application/json (a
 // missing header passes), the body must hold exactly one JSON value, and empty bodies
 // and unknown fields are rejected. Errors are always HTTPError: 415 for a media-type
-// mismatch, 413 when over an http.MaxBytesReader limit, 400 for invalid format; the
+// mismatch, 413 when over an stdhttp.MaxBytesReader limit, 400 for invalid format; the
 // underlying error is kept in Cause so errors.Is(err, wire.ErrInvalidFormat) works.
 func ReadJSON(req *Request, v any) error {
 	contentType := req.Raw.Header.Get("Content-Type")
@@ -47,10 +47,10 @@ func ReadJSON(req *Request, v any) error {
 		// decompressor for the byte that proves the decoded body is oversized.
 		// Drain that decoder when present so the size limit keeps its 413 class.
 		_, drainErr := io.Copy(io.Discard, req.Raw.Body)
-		var mbe *http.MaxBytesError
+		var mbe *stdhttp.MaxBytesError
 		if errors.As(drainErr, &mbe) {
 			err = drainErr
-		} else if dec, ok := req.Raw.Body.(*decBody); ok && dec.err != nil {
+		} else if dec, ok := req.Raw.Body.(*decBody); ok && dec.err != nil && dec.err != io.EOF {
 			err = dec.err
 		}
 	}
@@ -65,7 +65,7 @@ var jsonMediaTypes = []string{wire.ContentTypeJSON}
 // unsupportedMediaType returns a 415 error.
 func unsupportedMediaType(want, got string) error {
 	return HTTPError{
-		Status:  http.StatusUnsupportedMediaType,
+		Status:  stdhttp.StatusUnsupportedMediaType,
 		Message: fmt.Sprintf("expected %s, got %s", want, wire.LogToken(wire.MediaType(got))),
 	}
 }
@@ -76,11 +76,11 @@ func bodyDecodeError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var mbe *http.MaxBytesError
+	var mbe *stdhttp.MaxBytesError
 	if errors.As(err, &mbe) {
-		return HTTPError{Status: http.StatusRequestEntityTooLarge, Message: "request body too large", Cause: err}
+		return HTTPError{Status: stdhttp.StatusRequestEntityTooLarge, Message: "request body too large", Cause: err}
 	}
-	return HTTPError{Status: http.StatusBadRequest, Message: "invalid request body", Cause: err}
+	return HTTPError{Status: stdhttp.StatusBadRequest, Message: "invalid request body", Cause: err}
 }
 
 // DecodeJSON 从请求体解码 JSON 数据（泛型版本）。
@@ -102,7 +102,7 @@ func DecodeJSON[T any](req *Request) (T, error) {
 // 默认使用 200 状态码。
 // Uses 200 status code by default.
 func EncodeJSON[T any](resp *Response, data T) error {
-	return WriteJSON(resp, http.StatusOK, data)
+	return WriteJSON(resp, stdhttp.StatusOK, data)
 }
 
 // EncodeJSONWithStatus 将数据以 JSON 格式编码到响应，并指定状态码。

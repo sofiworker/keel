@@ -69,7 +69,7 @@ func (p *DefaultStructParser) Parse(dialect Dialect, structs ...interface{}) (*M
 			t = t.Elem()
 		}
 		if t.Kind() != reflect.Struct {
-			return nil, fmt.Errorf("gsql: expected a struct or pointer to struct, got %T", str)
+			return nil, fmt.Errorf("sql: expected a struct or pointer to struct, got %T", str)
 		}
 		tableName := toSnakeCase(t.Name())
 		tableNames[t] = tableName
@@ -93,12 +93,12 @@ func (p *DefaultStructParser) Parse(dialect Dialect, structs ...interface{}) (*M
 		var columns, pks []string
 		for i := 0; i < t.NumField(); i++ {
 			field := t.Field(i)
-			dbTag := field.Tag.Get(StructTagName)
+			dbTag, _ := parseDBTag(field.Tag.Get(StructTagName))
 			if dbTag == "" || dbTag == "-" {
 				continue
 			}
 
-			colDef, isPk, fkSQL, idxSQL := p.parseField(field, tableName, dialect)
+			colDef, isPk, fkSQL, idxSQL := p.parseField(field, dbTag, tableName, dialect)
 			columns = append(columns, colDef)
 			if isPk {
 				pks = append(pks, dbTag)
@@ -155,18 +155,30 @@ func (p *DefaultStructParser) Parse(dialect Dialect, structs ...interface{}) (*M
 	}, nil
 }
 
-func (p *DefaultStructParser) parseField(field reflect.StructField, tableName string, dialect Dialect) (colDef string, isPk bool, fkSQL, idxSQL string) {
-	dbTag := field.Tag.Get("db")
-	gsqlTag := field.Tag.Get("gsql")
-	tagMap := make(map[string]string)
-	for _, part := range strings.Split(gsqlTag, ",") {
+func parseDBTag(tag string) (name string, options map[string]string) {
+	parts := strings.Split(tag, ",")
+	if len(parts) == 0 {
+		return "", nil
+	}
+	name = strings.TrimSpace(parts[0])
+	options = make(map[string]string)
+	for _, part := range parts[1:] {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
 		kv := strings.SplitN(part, ":", 2)
 		if len(kv) == 2 {
-			tagMap[kv[0]] = kv[1]
+			options[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])
 		} else {
-			tagMap[kv[0]] = "true"
+			options[part] = "true"
 		}
 	}
+	return name, options
+}
+
+func (p *DefaultStructParser) parseField(field reflect.StructField, dbTag, tableName string, dialect Dialect) (colDef string, isPk bool, fkSQL, idxSQL string) {
+	_, tagMap := parseDBTag(field.Tag.Get(StructTagName))
 
 	colType := dialect.DataTypeOf(field.Type)
 	if s, ok := tagMap["size"]; ok {
@@ -232,9 +244,9 @@ func (c *CommentCollector) Collect(dir string) ([]*Migration, error) {
 		for scanner.Scan() {
 			line := scanner.Text()
 			trimmedLine := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmedLine, "-- +gsql Up") {
+			if strings.HasPrefix(trimmedLine, "-- +db Up") {
 				currentSection = &upBuilder
-			} else if strings.HasPrefix(trimmedLine, "-- +gsql Down") {
+			} else if strings.HasPrefix(trimmedLine, "-- +db Down") {
 				currentSection = &downBuilder
 			} else if currentSection != nil {
 				currentSection.WriteString(line)

@@ -1,4 +1,4 @@
-package glog_test
+package log_test
 
 import (
 	"encoding/json"
@@ -63,7 +63,7 @@ func countNonEmptyLines(content string) int {
 // createTempLogFile creates a temp dir/path and registers cleanup.
 func createTempLogFile(t *testing.T) (string, string) {
 	t.Helper()
-	tempDir, err := os.MkdirTemp("", "glog-test-*")
+	tempDir, err := os.MkdirTemp("", "log-test-*")
 	if err != nil {
 		t.Fatalf("Failed to create temp dir: %v", err)
 	}
@@ -95,8 +95,8 @@ func parseLastJSONLog(t *testing.T, content string) map[string]interface{} {
 func TestDefaultLogger(t *testing.T) {
 	// 依赖默认 init() 行为，无法隔离，只观察输出并确保不 panic。
 	// Relies on default init(); just observe output and ensure no panic.
-	glog.Info("Default logger initialized")
-	if glog.Default() == nil {
+	log.Info("Default logger initialized")
+	if log.Default() == nil {
 		t.Fatal("Default logger should not be nil")
 	}
 }
@@ -107,32 +107,32 @@ func TestConfigure(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
 
 	// 每个子测试从干净状态开始；start with a clean slate per sub-test.
-	baseConfig := []glog.Option{
-		glog.WithOutputPaths(logFilePath),
-		glog.WithEncoding(glog.JSONEncoding),
-		glog.WithLevel(glog.InfoLevel),
-		glog.WithDevelopment(false),
-		glog.WithDisableCaller(false),
-		glog.WithDisableStacktrace(false),
-		glog.WithInitialFields(nil),
+	baseConfig := []log.Option{
+		log.WithOutputPaths(logFilePath),
+		log.WithEncoding(log.JSONEncoding),
+		log.WithLevel(log.InfoLevel),
+		log.WithDevelopment(false),
+		log.WithDisableCaller(false),
+		log.WithDisableStacktrace(false),
+		log.WithInitialFields(nil),
 	}
 
-	if err := glog.Configure(baseConfig...); err != nil {
+	if err := log.Configure(baseConfig...); err != nil {
 		t.Fatalf("Failed to set up base config: %v", err)
 	}
 
 	t.Run("ChangeLevelAndEncoding", func(t *testing.T) {
-		err := glog.Configure(
-			glog.WithOutputPaths(logFilePath),
-			glog.WithLevel(glog.DebugLevel),
-			glog.WithEncoding(glog.ConsoleEncoding),
+		err := log.Configure(
+			log.WithOutputPaths(logFilePath),
+			log.WithLevel(log.DebugLevel),
+			log.WithEncoding(log.ConsoleEncoding),
 		)
 		if err != nil {
 			t.Fatalf("Failed to configure: %v", err)
 		}
 
-		glog.Debugf("Debug message: %s", "ok")
-		_ = glog.Sync()
+		log.Debugf("Debug message: %s", "ok")
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 
 		content, _ := os.ReadFile(logFilePath)
@@ -142,17 +142,17 @@ func TestConfigure(t *testing.T) {
 	})
 
 	t.Run("WithInitialFields", func(t *testing.T) {
-		err := glog.Configure(
-			glog.WithOutputPaths(logFilePath),
-			glog.WithEncoding(glog.JSONEncoding),
-			glog.WithInitialFields(map[string]interface{}{"service": "test-app"}),
+		err := log.Configure(
+			log.WithOutputPaths(logFilePath),
+			log.WithEncoding(log.JSONEncoding),
+			log.WithInitialFields(map[string]interface{}{"service": "test-app"}),
 		)
 		if err != nil {
 			t.Fatalf("Failed to configure: %v", err)
 		}
 
-		glog.Info("Log with initial fields")
-		_ = glog.Sync()
+		log.Info("Log with initial fields")
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 
 		content, _ := os.ReadFile(logFilePath)
@@ -163,17 +163,17 @@ func TestConfigure(t *testing.T) {
 	})
 
 	t.Run("DisableCaller", func(t *testing.T) {
-		err := glog.Configure(
-			glog.WithOutputPaths(logFilePath),
-			glog.WithEncoding(glog.JSONEncoding),
-			glog.WithDisableCaller(true),
+		err := log.Configure(
+			log.WithOutputPaths(logFilePath),
+			log.WithEncoding(log.JSONEncoding),
+			log.WithDisableCaller(true),
 		)
 		if err != nil {
 			t.Fatalf("Failed to configure: %v", err)
 		}
 
-		glog.Info("Info without caller")
-		_ = glog.Sync()
+		log.Info("Info without caller")
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 
 		content, _ := os.ReadFile(logFilePath)
@@ -184,18 +184,18 @@ func TestConfigure(t *testing.T) {
 	})
 
 	t.Run("CustomEncoderKeys", func(t *testing.T) {
-		err := glog.Configure(
-			glog.WithOutputPaths(logFilePath),
-			glog.WithEncoding(glog.JSONEncoding),
-			glog.WithMessageKey("message"),
-			glog.WithLevelKey("severity"),
+		err := log.Configure(
+			log.WithOutputPaths(logFilePath),
+			log.WithEncoding(log.JSONEncoding),
+			log.WithMessageKey("message"),
+			log.WithLevelKey("severity"),
 		)
 		if err != nil {
 			t.Fatalf("Failed to configure: %v", err)
 		}
 
-		glog.Warn("Custom key test")
-		_ = glog.Sync()
+		log.Warn("Custom key test")
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 
 		content, _ := os.ReadFile(logFilePath)
@@ -213,19 +213,19 @@ func TestConfigure(t *testing.T) {
 // TestLoggingMethods verifies different logging styles.
 func TestLoggingMethods(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
-	err := glog.Configure(
-		glog.WithOutputPaths(logFilePath),
-		glog.WithLevel(glog.DebugLevel),
-		glog.WithEncoding(glog.JSONEncoding),
-		glog.WithDisableCaller(true),
+	err := log.Configure(
+		log.WithOutputPaths(logFilePath),
+		log.WithLevel(log.DebugLevel),
+		log.WithEncoding(log.JSONEncoding),
+		log.WithDisableCaller(true),
 	)
 	if err != nil {
 		t.Fatalf("Failed to configure: %v", err)
 	}
 
 	t.Run("StructuredLog", func(t *testing.T) {
-		glog.Info("User logged in", "user_id", 123, "ip", "192.168.1.1")
-		_ = glog.Sync()
+		log.Info("User logged in", "user_id", 123, "ip", "192.168.1.1")
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 		content, _ := os.ReadFile(logFilePath)
 		logData := parseLastJSONLog(t, string(content))
@@ -236,8 +236,8 @@ func TestLoggingMethods(t *testing.T) {
 	})
 
 	t.Run("FormattedLog", func(t *testing.T) {
-		glog.Warnf("Failed to connect to %s, attempt %d", "db", 3)
-		_ = glog.Sync()
+		log.Warnf("Failed to connect to %s, attempt %d", "db", 3)
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 		content, _ := os.ReadFile(logFilePath)
 		logData := parseLastJSONLog(t, string(content))
@@ -248,9 +248,9 @@ func TestLoggingMethods(t *testing.T) {
 	})
 
 	t.Run("WithLogger", func(t *testing.T) {
-		subLogger := glog.With("request_id", "abc-123")
+		subLogger := log.With("request_id", "abc-123")
 		subLogger.Info("Request started", "method", "GET")
-		_ = glog.Sync()
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 		content, _ := os.ReadFile(logFilePath)
 		logData := parseLastJSONLog(t, string(content))
@@ -264,18 +264,18 @@ func TestLoggingMethods(t *testing.T) {
 // TestErrorHandling verifies invalid user input is handled gracefully.
 func TestErrorHandling(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
-	err := glog.Configure(
-		glog.WithOutputPaths(logFilePath),
-		glog.WithLevel(glog.DebugLevel),
-		glog.WithEncoding(glog.JSONEncoding),
+	err := log.Configure(
+		log.WithOutputPaths(logFilePath),
+		log.WithLevel(log.DebugLevel),
+		log.WithEncoding(log.JSONEncoding),
 	)
 	if err != nil {
 		t.Fatalf("Failed to configure: %v", err)
 	}
 
 	t.Run("InvalidKeyValuePairs", func(t *testing.T) {
-		glog.Warn("Invalid args", "key1", "value1", "key2") // 奇数个参数；odd number of args.
-		_ = glog.Sync()
+		log.Warn("Invalid args", "key1", "value1", "key2") // 奇数个参数；odd number of args.
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 		content, _ := os.ReadFile(logFilePath)
 		logData := parseLastJSONLog(t, string(content))
@@ -286,8 +286,8 @@ func TestErrorHandling(t *testing.T) {
 	})
 
 	t.Run("KeyNotString", func(t *testing.T) {
-		glog.Error("Invalid key type", 123, "value") // key 不是字符串；key is not a string.
-		_ = glog.Sync()
+		log.Error("Invalid key type", 123, "value") // key 不是字符串；key is not a string.
+		_ = log.Sync()
 		time.Sleep(100 * time.Millisecond)
 		content, _ := os.ReadFile(logFilePath)
 		logData := parseLastJSONLog(t, string(content))
@@ -302,25 +302,25 @@ func TestErrorHandling(t *testing.T) {
 // TestSetLevel verifies dynamic level changes.
 func TestSetLevel(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
-	err := glog.Configure(
-		glog.WithOutputPaths(logFilePath),
-		glog.WithLevel(glog.InfoLevel),
+	err := log.Configure(
+		log.WithOutputPaths(logFilePath),
+		log.WithLevel(log.InfoLevel),
 	)
 	if err != nil {
 		t.Fatalf("Failed to configure: %v", err)
 	}
 
-	glog.Debug("This debug message should not appear")
-	_ = glog.Sync()
+	log.Debug("This debug message should not appear")
+	_ = log.Sync()
 	time.Sleep(100 * time.Millisecond)
 	content, _ := os.ReadFile(logFilePath)
 	if string(content) != "" {
 		t.Fatalf("Log file should be empty, but got: %s", content)
 	}
 
-	glog.SetLevel(glog.DebugLevel)
-	glog.Debug("This debug message should appear now")
-	_ = glog.Sync()
+	log.SetLevel(log.DebugLevel)
+	log.Debug("This debug message should appear now")
+	_ = log.Sync()
 	time.Sleep(100 * time.Millisecond)
 	content, _ = os.ReadFile(logFilePath)
 	if !strings.Contains(string(content), "This debug message should appear now") {
@@ -330,28 +330,28 @@ func TestSetLevel(t *testing.T) {
 
 func TestSetLevelFiltering(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
-	err := glog.Configure(
-		glog.WithOutputPaths(logFilePath),
-		glog.WithLevel(glog.InfoLevel),
-		glog.WithEncoding(glog.JSONEncoding),
-		glog.WithDisableCaller(true),
-		glog.WithDisableStacktrace(true),
+	err := log.Configure(
+		log.WithOutputPaths(logFilePath),
+		log.WithLevel(log.InfoLevel),
+		log.WithEncoding(log.JSONEncoding),
+		log.WithDisableCaller(true),
+		log.WithDisableStacktrace(true),
 	)
 	if err != nil {
 		t.Fatalf("Failed to configure: %v", err)
 	}
 
-	glog.Debug("debug should be dropped")
-	_ = glog.Sync()
+	log.Debug("debug should be dropped")
+	_ = log.Sync()
 	time.Sleep(100 * time.Millisecond)
 	content := readLogContent(t, logFilePath)
 	if strings.TrimSpace(content) != "" {
 		t.Fatalf("expected no logs at info level, got: %s", content)
 	}
 
-	glog.SetLevel(glog.DebugLevel)
-	glog.Debug("debug should be kept")
-	_ = glog.Sync()
+	log.SetLevel(log.DebugLevel)
+	log.Debug("debug should be kept")
+	_ = log.Sync()
 	time.Sleep(100 * time.Millisecond)
 	content = readLogContent(t, logFilePath)
 	logData := parseLastJSONLog(t, content)
@@ -360,9 +360,9 @@ func TestSetLevelFiltering(t *testing.T) {
 		t.Fatalf("unexpected log message: %v", logData)
 	}
 
-	glog.SetLevel(glog.ErrorLevel)
-	glog.Info("info should be dropped")
-	_ = glog.Sync()
+	log.SetLevel(log.ErrorLevel)
+	log.Info("info should be dropped")
+	_ = log.Sync()
 	time.Sleep(100 * time.Millisecond)
 	content = readLogContent(t, logFilePath)
 	if countNonEmptyLines(content) != 1 {
@@ -374,10 +374,10 @@ func TestSetLevelFiltering(t *testing.T) {
 // TestConcurrency ensures thread safety under concurrent logging and reconfiguration.
 func TestConcurrency(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
-	err := glog.Configure(
-		glog.WithOutputPaths(logFilePath),
-		glog.WithLevel(glog.DebugLevel),
-		glog.WithEncoding(glog.JSONEncoding),
+	err := log.Configure(
+		log.WithOutputPaths(logFilePath),
+		log.WithLevel(log.DebugLevel),
+		log.WithEncoding(log.JSONEncoding),
 	)
 	if err != nil {
 		t.Fatalf("Failed to configure: %v", err)
@@ -394,18 +394,18 @@ func TestConcurrency(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for j := 0; j < numLogsPerGoroutine; j++ {
-				glog.Warnf("Goroutine %d, log %d", id, j)
+				log.Warnf("Goroutine %d, log %d", id, j)
 			}
 		}(i)
 	}
 
 	// 重配置 goroutine；reconfiguring goroutines.
 	for i := 0; i < 10; i++ {
-		level := glog.Level(i % 2)
+		level := log.Level(i % 2)
 		wg.Add(1)
-		go func(lvl glog.Level) {
+		go func(lvl log.Level) {
 			defer wg.Done()
-			if err := glog.Configure(glog.WithInitialFields(map[string]interface{}{"rand": time.Now().UnixNano()})); err != nil {
+			if err := log.Configure(log.WithInitialFields(map[string]interface{}{"rand": time.Now().UnixNano()})); err != nil {
 				errCh <- err
 				return
 			}
@@ -418,7 +418,7 @@ func TestConcurrency(t *testing.T) {
 	for err := range errCh {
 		t.Fatalf("Failed to configure: %v", err)
 	}
-	_ = glog.Sync()
+	_ = log.Sync()
 	time.Sleep(200 * time.Millisecond)
 
 	content, err := os.ReadFile(logFilePath)

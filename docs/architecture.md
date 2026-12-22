@@ -28,7 +28,7 @@ and DNS can each be imported independently.
 ```text
 net/stream/actor ──→ net ──→ net/poller
 net/http ──→ net/http/wire ←── net/http/client
-net/http/adapters/gotel ──→ net/http + net/http/wire + otel
+net/http/adapters/otel ──→ net/http + net/http/wire + otel
 otel/adapters/* ──→ otel core + vendor SDK
 ```
 

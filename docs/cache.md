@@ -4,9 +4,9 @@
 
 [Source](../cache/) · `github.com/sofiworker/keel/cache`
 
-`gcache` does exactly three things: it **defines cache contracts as small interfaces**, **provides functions built on those contracts**, and **ships a single in-process memory implementation**.
+`cache` does exactly three things: it **defines cache contracts as small interfaces**, **provides functions built on those contracts**, and **ships a single in-process memory implementation**.
 
-It **imports no client library and recognises no concrete backend**. Redis, Valkey, Memcached or any home-grown store is injected by you after implementing the interfaces below; the package neither knows nor cares what you pass in. The dependency direction is therefore always "your code → gcache", and a memory-only program links in no TLS/X.509/DNS stack.
+It **imports no client library and recognises no concrete backend**. Redis, Valkey, Memcached or any home-grown store is injected by you after implementing the interfaces below; the package neither knows nor cares what you pass in. The dependency direction is therefore always "your code → cache", and a memory-only program links in no TLS/X.509/DNS stack.
 
 ## Why It Is Built This Way
 
@@ -14,7 +14,7 @@ Earlier versions bundled Redis and Valkey clients. Measurements showed that a pr
 
 The bloat did not come from the clients' own symbols (about 14 KB combined) but from their transitive closure: `crypto/tls`, `crypto/x509`, `crypto/ecdsa`, `crypto/rsa`, `encoding/pem`, `net` and `net/url`. In other words, a user who wanted an in-memory map was forced to link a complete TLS and DNS stack.
 
-Deciding which dependencies to pull in belongs to the user, not to a cache library. `scripts/check-deps.sh` asserts in CI that `gcache` has exactly **0** third-party dependencies.
+Deciding which dependencies to pull in belongs to the user, not to a cache library. `scripts/check-deps.sh` asserts in CI that `cache` has exactly **0** third-party dependencies.
 
 ## Features
 
@@ -23,7 +23,7 @@ Deciding which dependencies to pull in belongs to the user, not to a cache libra
 - **Capability detection at compile or wiring time**: a capability is expressed by interface satisfaction rather than by a call that may return "unsupported".
 - **Injected backends**: implement three methods to plug in any backend, or pass closures through `Funcs`.
 - **Function layer**: `GetOrLoad`, `Exists`, `Incr`/`Decr` and `GetJSON[T]`/`SetJSON[T]` work with any injected implementation.
-- **Conformance suites**: `gcache/cachetest` lets you prove your injected implementation honours the contracts.
+- **Conformance suites**: `cache/cachetest` lets you prove your injected implementation honours the contracts.
 - **Local caches**: the generic `LRUCache[K, V]`, `LFUCache[K, V]` and `TimedCache[K, V]` cover three in-process eviction policies, each with built-in locking and thread-safe by default.
 
 ## Installation
@@ -120,7 +120,7 @@ import (
 )
 
 func main() {
-	cache, err := gcache.NewMemoryCache(gcache.WithCleanupInterval(time.Minute))
+	cache, err := cache.NewMemoryCache(cache.WithCleanupInterval(time.Minute))
 	if err != nil {
 		fmt.Println("Error creating MemoryCache:", err)
 		return
@@ -148,7 +148,7 @@ func main() {
 	}
 	time.Sleep(150 * time.Millisecond)
 
-	if _, err := cache.Get(ctx, "expiring_key"); errors.Is(err, gcache.ErrCacheMiss) {
+	if _, err := cache.Get(ctx, "expiring_key"); errors.Is(err, cache.ErrCacheMiss) {
 		fmt.Println("expiring_key: cache miss as expected")
 	}
 }
@@ -160,7 +160,7 @@ func main() {
 
 ### Form One: Implement the Interfaces (Main Path)
 
-Only three methods are required, so wrapping any backend takes a few dozen lines. **The snippet below is your code, not part of this package** — `gcache` does not depend on redis and does not provide this type:
+Only three methods are required, so wrapping any backend takes a few dozen lines. **The snippet below is your code, not part of this package** — `cache` does not depend on redis and does not provide this type:
 
 ```go
 package mycache
@@ -183,7 +183,7 @@ func (s *RedisStore) Get(ctx context.Context, key string) ([]byte, error) {
 	if errors.Is(err, redis.Nil) {
 		// 错误翻译由注入方负责，只有这一层知道后端的错误约定；
 		// the injecting side owns error translation, as only it knows the backend's conventions.
-		return nil, gcache.ErrCacheMiss
+		return nil, cache.ErrCacheMiss
 	}
 	return b, err
 }
@@ -197,7 +197,7 @@ func (s *RedisStore) Delete(ctx context.Context, key string) error {
 }
 ```
 
-To offer an extra capability, implement one more interface; nothing in `gcache` has to change:
+To offer an extra capability, implement one more interface; nothing in `cache` has to change:
 
 ```go
 func (s *RedisStore) Add(ctx context.Context, key string, delta int64) (int64, error) {
@@ -212,7 +212,7 @@ The essential point: you pass in an **already-constructed client** rather than c
 One-off wrappers and test doubles can use `Funcs` directly, without declaring a type for three methods:
 
 ```go
-store := gcache.Funcs{
+store := cache.Funcs{
 	GetFunc:    func(ctx context.Context, key string) ([]byte, error) { /* ... */ },
 	SetFunc:    func(ctx context.Context, key string, v []byte, ttl time.Duration) error { /* ... */ },
 	DeleteFunc: func(ctx context.Context, key string) error { /* ... */ },
@@ -230,7 +230,7 @@ These functions hold for any injected implementation and are the package's main 
 Loads and stores on a miss, replacing the old `GetOrSet` that was duplicated across three implementations:
 
 ```go
-v, err := gcache.GetOrLoad(ctx, store, "user:42", time.Minute,
+v, err := cache.GetOrLoad(ctx, store, "user:42", time.Minute,
 	func(ctx context.Context) ([]byte, error) {
 		return fetchFromDB(ctx, 42)
 	})
@@ -241,7 +241,7 @@ A read error other than `ErrCacheMiss` propagates, so a broken backend is never 
 ### Exists: Graceful Degradation
 
 ```go
-ok, err := gcache.Exists(ctx, store, "user:42")
+ok, err := cache.Exists(ctx, store, "user:42")
 ```
 
 Backends implementing `Exister` use the native check; others fall back to `Get`. A backend without EXISTS therefore never has to ship a stub just to satisfy an interface.
@@ -249,14 +249,14 @@ Backends implementing `Exister` use the native check; others fall back to `Get`.
 ### Counters and Typed Access
 
 ```go
-n, err := gcache.Incr(ctx, counter, "views", 1)
-n, err = gcache.Decr(ctx, counter, "quota", 5)
+n, err := cache.Incr(ctx, counter, "views", 1)
+n, err = cache.Decr(ctx, counter, "quota", 5)
 
 type User struct {
 	Name string `json:"name"`
 }
-err = gcache.SetJSON(ctx, store, "user:42", User{Name: "gk"}, time.Minute)
-u, err := gcache.GetJSON[User](ctx, store, "user:42")
+err = cache.SetJSON(ctx, store, "user:42", User{Name: "gk"}, time.Minute)
+u, err := cache.GetJSON[User](ctx, store, "user:42")
 ```
 
 ## Capability Detection
@@ -267,15 +267,15 @@ Capabilities are expressed by interface satisfaction, so they are settled at com
 // 编译期约束：调用点只声明自己真正需要的能力；
 // compile-time constraint: the call site declares only what it actually needs.
 func warm(ctx context.Context, c interface {
-	gcache.KV
-	gcache.Counter
+	cache.KV
+	cache.Counter
 }) error {
 	// ...
 }
 
 // 装配期一次性探测可选能力；
 // detect an optional capability once, at wiring time.
-if r, ok := store.(gcache.TTLReader); ok {
+if r, ok := store.(cache.TTLReader); ok {
 	ttl, err := r.TTL(ctx, "user:42")
 	// ...
 }
@@ -283,7 +283,7 @@ if r, ok := store.(gcache.TTLReader); ok {
 
 ## Conformance Testing
 
-`gcache/cachetest` provides conformance suites split by capability, so an implementation runs exactly the suites it supports. It depends only on the standard library's `testing`:
+`cache/cachetest` provides conformance suites split by capability, so an implementation runs exactly the suites it supports. It depends only on the standard library's `testing`:
 
 ```go
 package mycache_test
@@ -314,7 +314,7 @@ All three have **built-in locking and are thread-safe by default**; no wrapper i
 ### LRUCache
 
 ```go
-lru := gcache.NewLRUCache[string, any](2)
+lru := cache.NewLRUCache[string, any](2)
 lru.Set("key1", "value1")
 lru.Set("key2", 123)
 
@@ -325,7 +325,7 @@ lru.Set("key3", true)      // 容量已满，key2 被淘汰；full, so key2 is e
 ### LFUCache
 
 ```go
-lfu := gcache.NewLFUCache[string, string](2)
+lfu := cache.NewLFUCache[string, string](2)
 lfu.Set("key1", "value1")
 lfu.Set("key2", "value2")
 
@@ -336,7 +336,7 @@ lfu.Set("key3", "value3") // 容量已满，频率最低的 key2 被淘汰；ful
 ### TimedCache
 
 ```go
-cache := gcache.NewTimedCache[string, string](100 * time.Millisecond) // 每 100ms 清理一次；reap every 100ms.
+cache := cache.NewTimedCache[string, string](100 * time.Millisecond) // 每 100ms 清理一次；reap every 100ms.
 defer cache.Close()
 
 cache.Set("short_lived", "gone soon", 50*time.Millisecond)
@@ -356,7 +356,7 @@ This repository is pre-v1.0.0; every item below is a breaking change.
 | All `*WithContext` twin methods removed | Use the single ctx-first method set, e.g. `Set(ctx, key, value, ttl)` |
 | `Increment` / `Decrement` → `Add` | `Add(ctx, key, n)` / `Add(ctx, key, -n)`, or the `Incr` / `Decr` helpers |
 | `Hash*` / `List*` / `Set*` interfaces and methods removed | Use the Redis client directly when you need Redis data structures |
-| The `GetOrSet` method → the `GetOrLoad` function | `gcache.GetOrLoad(ctx, cache, key, ttl, load)` |
+| The `GetOrSet` method → the `GetOrLoad` function | `cache.GetOrLoad(ctx, cache, key, ttl, load)` |
 | `Cache` / `CacheWithContext` / `BasicCache` composites removed | Compose the small interfaces at the call site |
 | `Serializer` / `JSONSerializer` removed | Use `GetJSON[T]` / `SetJSON[T]`; for other encodings serialize yourself and call `Set` |
 | `ErrNotSupported` removed | Capabilities are determined by type assertion; `Funcs` returns `ErrNotImplemented` for missing fields |

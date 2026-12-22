@@ -4,7 +4,7 @@
 
 [源码](../../net/http/client/) · `github.com/sofiworker/keel/net/http/client`
 
-`ghttp` 的 HTTP 客户端：建立在标准库 `net/http` 之上的**编排层**，与 `ghttp` server 共用同一套语义与扩展模型。
+`http` 的 HTTP 客户端：建立在标准库 `net/http` 之上的**编排层**，与 `http` server 共用同一套语义与扩展模型。
 
 它**不实现传输层**——只做中间件、编解码、错误映射、重试与可观测性，传输始终交给 `http.RoundTripper`。
 
@@ -30,7 +30,7 @@ resp, err := c.R().SetQueryParam("id", 1).SetResult(&user).Get("/users")
 | **不可重放的 body 直接拒绝** | 开启重试但 body 无法重放时，在**发出第一次请求之前**返回 `ErrBodyNotReplayable`，绝不静默重发空 body |
 | **对服务端响应格式零假设** | 没有隐式 envelope；结构化错误体经 `WithErrorDecoder` 显式接入 |
 | **标准库是第一公民** | 可注入 `*http.Client` / `http.RoundTripper` / `*net.Dialer` / `DialContext` / `http.CookieJar` / `CheckRedirect`，也能把本 Client 退化成 `http.RoundTripper` |
-| **不链入 server** | 本包不 import `ghttp` 父包；与 server 共享的线格式层（严格解码、media-type、SSE、日志单行化、`StatusCoder`）位于公开包 [`net/http/wire`](http-wire.md) |
+| **不链入 server** | 本包不 import `http` 父包；与 server 共享的线格式层（严格解码、media-type、SSE、日志单行化、`StatusCoder`）位于公开包 [`net/http/wire`](http-wire.md) |
 
 ---
 
@@ -144,13 +144,13 @@ c = client.New(client.WithErrorDecoder(func(resp *client.Response, e *client.Err
 }))
 ```
 
-与 `gerr` 互操作：`(*Error).Kind()` 返回 `gerr.Kind`，`AsGerr(err)` 转入 gerr 世界。
+与 `err` 互操作：`(*Error).Kind()` 返回 `err.Kind`，`AsGerr(err)` 转入 err 世界。
 
 ---
 
 ## 中间件与 Hook
 
-中间件是洋葱链，与 `ghttp.Server.Use` 同形：
+中间件是洋葱链，与 `http.Server.Use` 同形：
 
 ```go
 c.Use(func(next client.Handler) client.Handler {
@@ -188,7 +188,7 @@ c := client.New(
 
 默认只重试**幂等方法**（GET/HEAD/PUT/DELETE/OPTIONS/TRACE）+ 传输错误或 `{408,429,500,502,503,504}`。POST/PATCH 需要显式 `RetryNonIdempotent: true`——否则超时后的重试会造成重复副作用。
 
-退避算法复用基础契约层 `gretry`；判定条件留在本包（HTTP 专属）。
+退避算法复用基础契约层 `retry`；判定条件留在本包（HTTP 专属）。
 
 请求体可重放性：
 

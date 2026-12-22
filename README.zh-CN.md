@@ -46,11 +46,14 @@ import (
     stdhttp "net/http"
 
     cache "github.com/sofiworker/keel/cache"
-    keelhttp "github.com/sofiworker/keel/net/http"
+    http "github.com/sofiworker/keel/net/http"
 )
 ```
 
 [使用说明](docs/zh-CN/usage.md)提供完整可运行的 HTTP 和内存缓存示例。
+
+每个 HTTP 服务器实例同时只允许一个 `Run` 或 `Serve` 调用，重复启动返回
+`ErrServerRunning`。[服务端指南](docs/zh-CN/http.md)介绍了上传限制、SSE 写超时、响应完成回调和 OpenAPI 媒体类型。
 
 从 `github.com/sofiworker/keel/net/gateway/forward` 导入 UDP 转发包，
 调用 `forward.NewUDPBridge` 时传入本地 UDP 套接字和上游地址。

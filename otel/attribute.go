@@ -1,4 +1,4 @@
-package gotel
+package otel
 
 type KeyValue struct {
 	Key   string

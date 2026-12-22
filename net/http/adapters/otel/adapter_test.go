@@ -1,4 +1,4 @@
-package ghttpotel
+package httpotel
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sofiworker/keel/net/http"
-	"github.com/sofiworker/keel/otel"
+	keelhttp "github.com/sofiworker/keel/net/http"
+	keelotel "github.com/sofiworker/keel/otel"
 )
 
 // ---- fake tracer ----
@@ -25,30 +25,30 @@ func (s fakeSC) Serialize() map[string]string { return map[string]string{"trace"
 type fakeSpan struct {
 	mu       sync.Mutex
 	name     string
-	kind     gotel.SpanKind
+	kind     keelotel.SpanKind
 	parent   string
 	sc       fakeSC
 	attrs    map[string]any
-	status   gotel.StatusCode
+	status   keelotel.StatusCode
 	statDesc string
 	errs     []error
 	ended    bool
 }
 
-func (s *fakeSpan) Context() gotel.SpanContext { return s.sc }
-func (s *fakeSpan) SetAttributes(kv ...gotel.KeyValue) {
+func (s *fakeSpan) Context() keelotel.SpanContext { return s.sc }
+func (s *fakeSpan) SetAttributes(kv ...keelotel.KeyValue) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range kv {
 		s.attrs[a.Key] = a.Value
 	}
 }
-func (s *fakeSpan) SetStatus(c gotel.StatusCode, d string) { s.status, s.statDesc = c, d }
-func (s *fakeSpan) RecordError(err error, _ ...gotel.KeyValue) {
+func (s *fakeSpan) SetStatus(c keelotel.StatusCode, d string) { s.status, s.statDesc = c, d }
+func (s *fakeSpan) RecordError(err error, _ ...keelotel.KeyValue) {
 	s.errs = append(s.errs, err)
 }
-func (s *fakeSpan) AddEvent(string, ...gotel.KeyValue) {}
-func (s *fakeSpan) End(...gotel.SpanEndOption)         { s.ended = true }
+func (s *fakeSpan) AddEvent(string, ...keelotel.KeyValue) {}
+func (s *fakeSpan) End(...keelotel.SpanEndOption)         { s.ended = true }
 
 type spanKey struct{}
 type parentKey struct{}
@@ -58,11 +58,11 @@ type fakeTracer struct {
 	spans []*fakeSpan
 }
 
-func (t *fakeTracer) Start(ctx context.Context, name string, opts ...gotel.SpanStartOption) (context.Context, gotel.Span) {
+func (t *fakeTracer) Start(ctx context.Context, name string, opts ...keelotel.SpanStartOption) (context.Context, keelotel.Span) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	sp := &fakeSpan{name: name, attrs: map[string]any{}, sc: fakeSC{trace: "trace-1", span: "span-1"}}
-	sp.kind = gotel.NewSpanStartConfig(opts...).Kind
+	sp.kind = keelotel.NewSpanStartConfig(opts...).Kind
 	if p, ok := ctx.Value(parentKey{}).(string); ok {
 		sp.parent = p
 		sp.sc.trace = p
@@ -71,14 +71,14 @@ func (t *fakeTracer) Start(ctx context.Context, name string, opts ...gotel.SpanS
 	return context.WithValue(ctx, spanKey{}, sp), sp
 }
 
-func (t *fakeTracer) Extract(ctx context.Context, c gotel.TextMapCarrier) (context.Context, gotel.SpanContext) {
+func (t *fakeTracer) Extract(ctx context.Context, c keelotel.TextMapCarrier) (context.Context, keelotel.SpanContext) {
 	if v := c.Get("X-Fake-Trace"); v != "" {
 		return context.WithValue(ctx, parentKey{}, v), fakeSC{trace: v}
 	}
 	return ctx, nil
 }
 
-func (t *fakeTracer) Inject(context.Context, gotel.TextMapCarrier, gotel.SpanContext) error {
+func (t *fakeTracer) Inject(context.Context, keelotel.TextMapCarrier, keelotel.SpanContext) error {
 	return nil
 }
 
@@ -94,7 +94,7 @@ type fakeInstr struct {
 	pts []point
 }
 
-func (i *fakeInstr) rec(v float64, kv []gotel.KeyValue) {
+func (i *fakeInstr) rec(v float64, kv []keelotel.KeyValue) {
 	m := map[string]any{}
 	for _, a := range kv {
 		m[a.Key] = a.Value
@@ -103,16 +103,16 @@ func (i *fakeInstr) rec(v float64, kv []gotel.KeyValue) {
 	i.pts = append(i.pts, point{v, m})
 	i.mu.Unlock()
 }
-func (i *fakeInstr) Add(_ context.Context, v float64, kv ...gotel.KeyValue) { i.rec(v, kv) }
-func (i *fakeInstr) Increment(_ context.Context, kv ...gotel.KeyValue)      { i.rec(1, kv) }
-func (i *fakeInstr) Record(_ context.Context, v float64, kv ...gotel.KeyValue) {
+func (i *fakeInstr) Add(_ context.Context, v float64, kv ...keelotel.KeyValue) { i.rec(v, kv) }
+func (i *fakeInstr) Increment(_ context.Context, kv ...keelotel.KeyValue)      { i.rec(1, kv) }
+func (i *fakeInstr) Record(_ context.Context, v float64, kv ...keelotel.KeyValue) {
 	i.rec(v, kv)
 }
 
 type fakeMeter struct {
 	mu       sync.Mutex
 	instrs   map[string]*fakeInstr
-	configs  map[string]gotel.InstrumentConfig
+	configs  map[string]keelotel.InstrumentConfig
 	failName string
 	failErr  error
 }
@@ -130,34 +130,34 @@ func (m *fakeMeter) get(name string) *fakeInstr {
 	m.instrs[name] = i
 	return i
 }
-func (m *fakeMeter) instrument(n string, opts ...gotel.InstrumentOption) (*fakeInstr, error) {
+func (m *fakeMeter) instrument(n string, opts ...keelotel.InstrumentOption) (*fakeInstr, error) {
 	if n == m.failName {
 		return nil, m.failErr
 	}
-	c, err := gotel.NewInstrumentConfig(n, opts...)
+	c, err := keelotel.NewInstrumentConfig(n, opts...)
 	if err != nil {
 		return nil, err
 	}
 	if m.configs == nil {
-		m.configs = make(map[string]gotel.InstrumentConfig)
+		m.configs = make(map[string]keelotel.InstrumentConfig)
 	}
 	m.configs[n] = c
 	return m.get(n), nil
 }
-func (m *fakeMeter) Counter(n string, opts ...gotel.InstrumentOption) (gotel.Counter, error) {
+func (m *fakeMeter) Counter(n string, opts ...keelotel.InstrumentOption) (keelotel.Counter, error) {
 	return m.instrument(n, opts...)
 }
-func (m *fakeMeter) UpDownCounter(n string, opts ...gotel.InstrumentOption) (gotel.UpDownCounter, error) {
+func (m *fakeMeter) UpDownCounter(n string, opts ...keelotel.InstrumentOption) (keelotel.UpDownCounter, error) {
 	return m.instrument(n, opts...)
 }
-func (m *fakeMeter) Histogram(n string, opts ...gotel.InstrumentOption) (gotel.Histogram, error) {
+func (m *fakeMeter) Histogram(n string, opts ...keelotel.InstrumentOption) (keelotel.Histogram, error) {
 	return m.instrument(n, opts...)
 }
-func (m *fakeMeter) Gauge(n string, opts ...gotel.InstrumentOption) (gotel.Gauge, error) {
+func (m *fakeMeter) Gauge(n string, opts ...keelotel.InstrumentOption) (keelotel.Gauge, error) {
 	return m.instrument(n, opts...)
 }
 
-func metricsMiddleware(t *testing.T, meter gotel.Meter, opts ...Option) ghttp.Middleware {
+func metricsMiddleware(t *testing.T, meter keelotel.Meter, opts ...Option) keelhttp.Middleware {
 	t.Helper()
 	mw, err := Metrics(meter, opts...)
 	if err != nil {
@@ -168,24 +168,24 @@ func metricsMiddleware(t *testing.T, meter gotel.Meter, opts ...Option) ghttp.Mi
 
 // ---- helpers ----
 
-func newServer(t *testing.T, mws ...ghttp.Middleware) *ghttp.Server {
+func newServer(t *testing.T, mws ...keelhttp.Middleware) *keelhttp.Server {
 	t.Helper()
-	s := ghttp.NewServer()
+	s := keelhttp.NewServer()
 	s.Use(mws...)
 	err := s.Register(
-		ghttp.Get("/users/:id", func(ctx context.Context, _ ghttp.RequestOf[ghttp.NoDataType]) (string, error) {
+		keelhttp.Get("/users/:id", func(ctx context.Context, _ keelhttp.RequestOf[keelhttp.NoDataType]) (string, error) {
 			if _, ok := ctx.Value(spanKey{}).(*fakeSpan); !ok {
 				return "", errors.New("no span in ctx")
 			}
 			return "ok", nil
 		}),
-		ghttp.Get("/forbidden", func(context.Context, ghttp.RequestOf[ghttp.NoDataType]) (string, error) {
-			return "", ghttp.ErrForbidden
+		keelhttp.Get("/forbidden", func(context.Context, keelhttp.RequestOf[keelhttp.NoDataType]) (string, error) {
+			return "", keelhttp.ErrForbidden
 		}),
-		ghttp.Get("/boom", func(context.Context, ghttp.RequestOf[ghttp.NoDataType]) (string, error) {
+		keelhttp.Get("/boom", func(context.Context, keelhttp.RequestOf[keelhttp.NoDataType]) (string, error) {
 			return "", errors.New("boom")
 		}),
-		ghttp.Post("/echo", func(_ context.Context, _ ghttp.RequestOf[ghttp.NoDataType]) (string, error) {
+		keelhttp.Post("/echo", func(_ context.Context, _ keelhttp.RequestOf[keelhttp.NoDataType]) (string, error) {
 			return "hello", nil
 		}),
 	)
@@ -195,7 +195,7 @@ func newServer(t *testing.T, mws ...ghttp.Middleware) *ghttp.Server {
 	return s
 }
 
-func do(s *ghttp.Server, method, target string, body string, mut func(*http.Request)) *httptest.ResponseRecorder {
+func do(s *keelhttp.Server, method, target string, body string, mut func(*http.Request)) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, target, strings.NewReader(body))
 	if mut != nil {
 		mut(r)
@@ -220,7 +220,7 @@ func TestTracingSuccess(t *testing.T) {
 		t.Fatalf("spans: %d", len(tr.spans))
 	}
 	sp := tr.spans[0]
-	if sp.name != "GET /users/:id" || sp.kind != gotel.SpanKindServer || !sp.ended {
+	if sp.name != "GET /users/:id" || sp.kind != keelotel.SpanKindServer || !sp.ended {
 		t.Fatalf("span: %+v", sp)
 	}
 	want := map[string]any{
@@ -232,7 +232,7 @@ func TestTracingSuccess(t *testing.T) {
 			t.Errorf("attr %s = %v, want %v", k, sp.attrs[k], v)
 		}
 	}
-	if sp.status != gotel.StatusCodeUnset || len(sp.errs) != 0 {
+	if sp.status != keelotel.StatusCodeUnset || len(sp.errs) != 0 {
 		t.Fatalf("unexpected error state: %+v", sp)
 	}
 	if sp.parent != "up-trace" {
@@ -264,7 +264,7 @@ func TestTracingErrors(t *testing.T) {
 			if sp.attrs[AttrStatusCode] != int64(tt.status) {
 				t.Fatalf("attr: %v", sp.attrs[AttrStatusCode])
 			}
-			if (sp.status == gotel.StatusCodeError) != tt.wantError || (len(sp.errs) > 0) != tt.wantError {
+			if (sp.status == keelotel.StatusCodeError) != tt.wantError || (len(sp.errs) > 0) != tt.wantError {
 				t.Fatalf("span: %+v", sp)
 			}
 		})
@@ -423,5 +423,29 @@ func TestTracingAndMetricsTogether(t *testing.T) {
 	wg.Wait()
 	if len(m.get(MetricRequestDuration).pts) != 8 {
 		t.Fatal("expected 8 duration points")
+	}
+}
+
+func TestCustomErrorResponseTelemetry(t *testing.T) {
+	tr, m := &fakeTracer{}, &fakeMeter{}
+	s := keelhttp.NewServer(keelhttp.WithErrorHandler(func(_ context.Context, _ *keelhttp.Request, resp *keelhttp.Response, _ error) {
+		if tr.spans[0].ended || len(m.get(MetricActiveRequests).pts) != 1 {
+			t.Error("telemetry ended before error response")
+		}
+		resp.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = resp.Write([]byte("invalid"))
+	}))
+	s.Use(Tracing(tr), metricsMiddleware(t, m))
+	if err := s.Register(keelhttp.Raw("GET", "/", func(context.Context, *keelhttp.Request, *keelhttp.Response) error {
+		return errors.New("invalid value")
+	})); err != nil {
+		t.Fatal(err)
+	}
+	rec := do(s, "GET", "/", "", nil)
+	span := tr.spans[0]
+	body := m.get(MetricResponseBody).pts
+	if !span.ended || span.attrs[AttrStatusCode] != int64(rec.Code) || len(body) != 1 ||
+		body[0].v != float64(rec.Body.Len()) || body[0].attrs[AttrStatusCode] != int64(rec.Code) {
+		t.Fatalf("span = %+v, response body = %+v", span, body)
 	}
 }

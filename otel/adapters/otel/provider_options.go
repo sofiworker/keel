@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -17,7 +17,7 @@ type providerConfig struct {
 	serviceName         string
 	serviceVersion      string
 	instrumentationName string
-	attributes          []gotel.KeyValue
+	attributes          []keelotel.KeyValue
 	resource            *resource.Resource
 	samplingRatio       float64
 	sampler             sdktrace.Sampler
@@ -42,7 +42,7 @@ func WithInstrumentationName(name string) ProviderOption {
 	return func(c *providerConfig) { c.instrumentationName = name }
 }
 
-func WithResourceAttributes(attrs ...gotel.KeyValue) ProviderOption {
+func WithResourceAttributes(attrs ...keelotel.KeyValue) ProviderOption {
 	attrs = slices.Clone(attrs)
 	return func(c *providerConfig) { c.attributes = append(c.attributes, attrs...) }
 }
@@ -89,7 +89,7 @@ func WithProviderPropagator(propagator propagation.TextMapPropagator) ProviderOp
 
 func newProviderConfig(opts []ProviderOption) (providerConfig, error) {
 	c := providerConfig{
-		instrumentationName: "github.com/sofiworker/keel/gotel",
+		instrumentationName: "github.com/sofiworker/keel/otel",
 		resource:            resource.Default(),
 		samplingRatio:       1,
 		batchOptions:        []sdktrace.BatchSpanProcessorOption{sdktrace.WithBatchTimeout(5 * time.Second), sdktrace.WithExportTimeout(30 * time.Second)},

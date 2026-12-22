@@ -23,7 +23,7 @@ net/http ──→ net/http/wire ←── net/http/client
 | 解码选项 | `RequireBody()`、`DisallowUnknownFields()` | 默认宽松：空体返回 nil，未知字段放行 |
 | SSE | `ReadSSEEvent`、`AppendSSEField`、`StripSSELineBreaks`、`SSEEvent` | 遵循 WHATWG 规范：多行 data、CRLF、注释心跳、id 中的 NUL |
 | 日志 | `LogToken` | 转义控制字符，防止伪造日志行；不做脱敏 |
-| 状态码契约 | `StatusCoder`、`StatusOf` | `ghttp.HTTPError` 与 `*client.Error` 都实现它 |
+| 状态码契约 | `StatusCoder`、`StatusOf` | `http.HTTPError` 与 `*client.Error` 都实现它 |
 
 ## 解码语义
 
@@ -45,7 +45,7 @@ err := wire.DecodeJSON(r.Body, &v, r.ContentLength,
 
 格式错误同时保留底层错误：可以用 `errors.Is(err, wire.ErrInvalidFormat)` 判断类别，也可以用 `errors.As` 取到 `*json.SyntaxError`。体量超限与格式错误刻意区分开，这样 server 能返回 413 而不是 400。
 
-`ghttp.ReadJSON` 的映射是：媒体类型不符返回 415，超限返回 413，格式错误返回 400，底层错误保存在 `HTTPError.Cause` 中。
+`http.ReadJSON` 的映射是：媒体类型不符返回 415，超限返回 413，格式错误返回 400，底层错误保存在 `HTTPError.Cause` 中。
 
 ## 状态码契约
 

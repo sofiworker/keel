@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -31,9 +31,9 @@ func BenchmarkFileReply_ServeFile(b *testing.B) {
 		req := httptest.NewRequest("GET", "/file", nil)
 
 		resp := &Response{Writer: rec}
-		ghttpReq := &Request{Raw: req}
+		httpReq := &Request{Raw: req}
 
-		_ = fileReply.ServeFile(resp, ghttpReq)
+		_ = fileReply.ServeFile(resp, httpReq)
 	}
 }
 
@@ -73,8 +73,8 @@ func BenchmarkRedirectReply_Redirect(b *testing.B) {
 		req := httptest.NewRequest("GET", "/old", nil)
 
 		resp := &Response{Writer: rec}
-		ghttpReq := &Request{Raw: req}
+		httpReq := &Request{Raw: req}
 
-		redirectReply.Redirect(resp, ghttpReq)
+		redirectReply.Redirect(resp, httpReq)
 	}
 }

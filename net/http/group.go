@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 // Group 表示路由分组：共享路径前缀与默认路由选项。
 // Group is a route group sharing a path prefix and default route options.

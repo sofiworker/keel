@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -40,10 +40,10 @@ func BenchmarkReadJSON(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		req := httptest.NewRequest("POST", "/users", bytes.NewReader([]byte(body)))
 		req.Header.Set("Content-Type", "application/json")
-		ghttpReq := &Request{Raw: req}
+		httpReq := &Request{Raw: req}
 
 		var user User
-		_ = ReadJSON(ghttpReq, &user)
+		_ = ReadJSON(httpReq, &user)
 	}
 }
 
@@ -81,8 +81,8 @@ func BenchmarkDecodeJSON(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		req := httptest.NewRequest("POST", "/users", bytes.NewReader([]byte(body)))
 		req.Header.Set("Content-Type", "application/json")
-		ghttpReq := &Request{Raw: req}
+		httpReq := &Request{Raw: req}
 
-		_, _ = DecodeJSON[User](ghttpReq)
+		_, _ = DecodeJSON[User](httpReq)
 	}
 }

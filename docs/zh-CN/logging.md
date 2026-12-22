@@ -18,19 +18,19 @@
 ```go
 import "github.com/sofiworker/keel/log"
 
-glog.Info("message", "key", "value")
+log.Info("message", "key", "value")
 ```
 
 ## 配置
 
 ```go
-err := glog.Configure(
-	glog.WithLevel(glog.InfoLevel),
-	glog.WithEncoding(glog.JSONEncoding),
-	glog.WithOutputPaths("/var/log/app.log"),
-	glog.WithRotation(100, 30, 7, true, true),
-	glog.WithInitialFields(map[string]interface{}{"service": "api"}),
-	glog.WithTimeFormat("2006-01-02 15:04:05.000"),
+err := log.Configure(
+	log.WithLevel(log.InfoLevel),
+	log.WithEncoding(log.JSONEncoding),
+	log.WithOutputPaths("/var/log/app.log"),
+	log.WithRotation(100, 30, 7, true, true),
+	log.WithInitialFields(map[string]interface{}{"service": "api"}),
+	log.WithTimeFormat("2006-01-02 15:04:05.000"),
 )
 if err != nil {
 	// 处理错误
@@ -40,15 +40,15 @@ if err != nil {
 ## 结构化与 Context 日志
 
 ```go
-glog.Info("user login", "user_id", 123, "ip", "192.168.1.1")
-glog.InfoContext(ctx, "request done", "path", "/v1/items")
-glog.InfofContext(ctx, "user %s", "alice") // 格式化 + context
+log.Info("user login", "user_id", 123, "ip", "192.168.1.1")
+log.InfoContext(ctx, "request done", "path", "/v1/items")
+log.InfofContext(ctx, "user %s", "alice") // 格式化 + context
 ```
 
-Trace 字段通过可选提取器注入（glog 核心不依赖 OpenTelemetry）：
+Trace 字段通过可选提取器注入（log 核心不依赖 OpenTelemetry）：
 
 ```go
-glog.Configure(glog.WithTraceExtractor(func(ctx context.Context) (traceID, spanID string) {
+log.Configure(log.WithTraceExtractor(func(ctx context.Context) (traceID, spanID string) {
 	sc := trace.SpanContextFromContext(ctx)
 	return sc.TraceID().String(), sc.SpanID().String()
 }))
@@ -61,5 +61,5 @@ glog.Configure(glog.WithTraceExtractor(func(ctx context.Context) (traceID, spanI
 ## 刷盘
 
 ```go
-_ = glog.Sync()
+_ = log.Sync()
 ```

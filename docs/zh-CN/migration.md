@@ -14,7 +14,7 @@ Go 标准库的 HTTP 包使用短路径 `"net/http"`。
 | `http` | `net/http` |
 | `http/client` | `net/http/client` |
 | `http/wire` | `net/http/wire` |
-| `http/adapters/gotel` | `net/http/adapters/gotel` |
+| `http/adapters/otel` | `net/http/adapters/otel` |
 | `resolver` | `net/resolver` |
 | `net/actor` | `net/stream/actor` |
 | `net/codec` | `net/stream/codec` |
@@ -36,42 +36,30 @@ Go 标准库的 HTTP 包使用短路径 `"net/http"`。
 
 ## 仓库与导入路径
 
-仓库已更名为 `github.com/sofiworker/keel`。先替换旧的
-`github.com/sofiworker/gk` 前缀，再更新包路径的第一段：
+仓库 module 为 `github.com/sofiworker/keel`。当前顶层包路径和 package 标识符如下。
+除非调用方显式设置 import alias，Go 代码中的选择器默认使用声明的 package 名称。
 
-| 原路径 | 当前路径 | 原路径 | 当前路径 |
-| --- | --- | --- | --- |
-| `gai` | `agent` | `gcache` | `cache` |
-| `gcompress` | `compress` | `gconfig` | `config` |
-| `gcrypt` | `crypt` | `ghttp` | `net/http` |
-| `glog` | `log` | `gnet` | `net` |
-| `gotel` | `otel` | `gpoller` | `net/poller` |
-| `gresolver` | `net/resolver` | `gretry` | `retry` |
-| `grx` | `rx` | `gsd` | `sd` |
-| `gsql` | `sql` | `gerr` | `gerr`（保留） |
-
-迁移 `gnet` 子包时，先将 `gnet` 改为 `net`，再按[网络包导入路径](#网络包导入路径)更新子目录。
-例如 `gnet/pcap` 的新路径为 `net/capture/pcap`。独立遥测后端模块位于 `otel/adapters/*`。
-
-同步更新 import、应用的 `require`/`replace`、脚本及 CI 工作目录，
-再运行 `go mod tidy` 和应用测试。4 个后端模块也需要分别检查。
-
-## 包标识符
-
-部分新目录仍保留旧的 package 声明。Go 默认导入标识符取自 package 声明，不取自目录名：
-
-| 目录 | 当前 package | 建议显式别名 |
+| 包 | 导入路径 | package 声明 |
 | --- | --- | --- |
-| `cache` | `gcache` | `cache` |
-| `net/http` | `ghttp` | `keelhttp` |
-| `log` | `glog` | `keellog` |
-| `net` | `gnet` | `keelnet` |
-| `otel` | `gotel` | `telemetry` |
-| `retry` | `gretry` | `retry` |
-| `net/http/adapters/gotel` | `ghttpotel` | `httpotel` |
+| `agent` | `agent` | `agent` |
+| `cache` | `cache` | `cache` |
+| `compress` | `compress` | `compress` |
+| `config` | `config` | `config` |
+| `crypt` | `crypt` | `crypt` |
+| `err` | `err` | `err` |
+| `log` | `log` | `log` |
+| `net` | `net` | `net` |
+| `net/http` | `net/http` | `http` |
+| `net/http/client` | `net/http/client` | `client` |
+| `net/http/adapters/otel` | `net/http/adapters/otel` | `httpotel` |
+| `net/poller` | `net/poller` | `poller` |
+| `otel` | `otel` | `otel` |
+| `retry` | `retry` | `retry` |
+| `rx` | `rx` | `rx` |
+| `sd` | `sd` | `sd` |
+| `sql` | `sql` | `sql` |
 
-详细包指南中的片段可能使用这些 package 标识符。显式别名既适配当前声明，也能避开标准库
-或厂商 SDK 的同名包：
+只有在需要澄清与标准库或其他依赖的同名冲突时才使用显式 alias：
 
 ```go
 import (
@@ -82,7 +70,7 @@ import (
 
 ## 遥测 scope
 
-托管 OTel 适配器当前默认 scope 名仍为 `github.com/sofiworker/keel/gotel`；
+托管 OTel 适配器当前默认 scope 名仍为 `github.com/sofiworker/keel/otel`；
 目录改名不会自动修改这个运行时字符串。仪表盘或查询依赖 scope 时，
 通过 `WithInstrumentationName` 显式配置需要的名称。
 

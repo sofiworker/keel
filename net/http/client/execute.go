@@ -21,11 +21,11 @@ import (
 // activity.
 
 // rebuildHandlers 在配置变更后重新折叠中间件链。折叠发生在配置期而非请求期：请求期只做
-// 一次函数调用，不迭代、不组装、不分配。洋葱序与 ghttp.Server 一致——先注册的最外层、
+// 一次函数调用，不迭代、不组装、不分配。洋葱序与 http.Server 一致——先注册的最外层、
 // 最先执行。
 // rebuildHandlers re-foldsthe middleware chains after a configuration change. Folding
 // happens at configuration time, not per request: a request makes one function call and
-// iterates, assembles and allocates nothing. The onion order matches ghttp.Server —
+// iterates, assembles and allocates nothing. The onion order matches http.Server —
 // first registered is outermost and runs first.
 func (c *Client) rebuildHandlers() {
 	h := Handler(c.sendWithRetry)
@@ -88,7 +88,7 @@ func (c *Client) do(r *Request) (*Response, error) {
 		return c.finishFailure(ctx, r, resp, err)
 	}
 	if resp == nil {
-		return nil, fmt.Errorf("ghttp/client: middleware returned a nil response")
+		return nil, fmt.Errorf("http/client: middleware returned a nil response")
 	}
 
 	for _, h := range c.afterResponse {
@@ -203,7 +203,7 @@ func (c *Client) emitError(ctx context.Context, e *Error, resp *Response) {
 // buildRequest materializes a *Request into a sendable *http.Request.
 func (c *Client) buildRequest(ctx context.Context, r *Request) (*http.Request, error) {
 	if strings.TrimSpace(r.method) == "" {
-		return nil, fmt.Errorf("ghttp/client: method is empty")
+		return nil, fmt.Errorf("http/client: method is empty")
 	}
 	full, err := c.buildURL(r)
 	if err != nil {
@@ -215,7 +215,7 @@ func (c *Client) buildRequest(ctx context.Context, r *Request) (*http.Request, e
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, strings.ToUpper(r.method), full, body)
 	if err != nil {
-		return nil, fmt.Errorf("ghttp/client: build request: %w", err)
+		return nil, fmt.Errorf("http/client: build request: %w", err)
 	}
 	// 先铺 Client 默认头，再让请求头覆盖；请求级设置始终优先。
 	// Lay down the client defaults, then let request headers override: request-level
@@ -282,7 +282,7 @@ func (c *Client) encodeBody(r *Request) (io.Reader, string, error) {
 	}
 	buf := new(bytes.Buffer)
 	if err := cd.Encode(buf, r.body); err != nil {
-		return nil, "", fmt.Errorf("ghttp/client: encode request body: %w", err)
+		return nil, "", fmt.Errorf("http/client: encode request body: %w", err)
 	}
 	return buf, ct, nil
 }

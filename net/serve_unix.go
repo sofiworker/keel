@@ -1,11 +1,11 @@
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly
 
-package gnet
+package net
 
 import (
 	"context"
 	"io"
-	"net"
+	stdnet "net"
 	"os"
 	"sync"
 	"time"
@@ -68,7 +68,7 @@ func (s *Server) serveImpl(addr string) error {
 // newListenerFD creates, binds and listens a TCP socket (IPv4-first; ":port"
 // binds 0.0.0.0).
 func newListenerFD(addr string) (int, error) {
-	ta, err := net.ResolveTCPAddr("tcp", addr)
+	ta, err := stdnet.ResolveTCPAddr("tcp", addr)
 	if err != nil {
 		return -1, err
 	}
@@ -120,7 +120,7 @@ func newListenerFD(addr string) (int, error) {
 
 // listenAddr 读取监听 socket 的本地地址。
 // listenAddr reads the local address of the listen socket.
-func listenAddr(fd int) net.Addr {
+func listenAddr(fd int) stdnet.Addr {
 	sa, err := unix.Getsockname(fd)
 	if err != nil {
 		return nil
@@ -128,14 +128,14 @@ func listenAddr(fd int) net.Addr {
 	return sockaddrToTCPAddr(sa)
 }
 
-// sockaddrToTCPAddr 转换 sockaddr 为 net.TCPAddr。
-// sockaddrToTCPAddr converts a sockaddr to net.TCPAddr.
-func sockaddrToTCPAddr(sa unix.Sockaddr) net.Addr {
+// sockaddrToTCPAddr 转换 sockaddr 为 stdnet.TCPAddr。
+// sockaddrToTCPAddr converts a sockaddr to stdnet.TCPAddr.
+func sockaddrToTCPAddr(sa unix.Sockaddr) stdnet.Addr {
 	switch a := sa.(type) {
 	case *unix.SockaddrInet4:
-		return &net.TCPAddr{IP: append(net.IP(nil), a.Addr[:]...), Port: a.Port}
+		return &stdnet.TCPAddr{IP: append(stdnet.IP(nil), a.Addr[:]...), Port: a.Port}
 	case *unix.SockaddrInet6:
-		return &net.TCPAddr{IP: append(net.IP(nil), a.Addr[:]...), Port: a.Port}
+		return &stdnet.TCPAddr{IP: append(stdnet.IP(nil), a.Addr[:]...), Port: a.Port}
 	}
 	return nil
 }
@@ -152,7 +152,7 @@ func (s *Server) onAccept(ev poller.Event) {
 			if err == unix.EAGAIN || err == unix.EWOULDBLOCK || err == unix.EBADF || err == unix.EINVAL {
 				return
 			}
-			s.logger.Printf("gnet: accept error: %v", err)
+			s.logger.Printf("net: accept error: %v", err)
 			return
 		}
 		c, cerr := s.newConn(fd, sa)
@@ -195,7 +195,7 @@ type conn struct {
 	done          chan struct{}
 	readDeadline  time.Time
 	writeDeadline time.Time
-	local, remote net.Addr
+	local, remote stdnet.Addr
 }
 
 // newConn 包装已 accept 的 fd 并注册读兴趣。
@@ -331,8 +331,8 @@ func (c *conn) closeWith(err error) {
 	c.server.handler.OnClose(c, err)
 }
 
-// Read 实现 net.Conn：有数据即返回，否则等待数据/截止/关闭。
-// Read implements net.Conn: returns buffered data or waits for data,
+// Read 实现 stdnet.Conn：有数据即返回，否则等待数据/截止/关闭。
+// Read implements stdnet.Conn: returns buffered data or waits for data,
 // deadline, or close.
 func (c *conn) Read(p []byte) (int, error) {
 	for {
@@ -341,7 +341,7 @@ func (c *conn) Read(p []byte) (int, error) {
 			err := c.closeErr
 			c.mu.Unlock()
 			if err == nil {
-				err = net.ErrClosed
+				err = stdnet.ErrClosed
 			}
 			return 0, err
 		}
@@ -384,8 +384,8 @@ func (c *conn) Read(p []byte) (int, error) {
 	}
 }
 
-// Write 实现 net.Conn：直写成功后返回；否则全量入队异步冲刷。
-// Write implements net.Conn: direct write on success, otherwise the whole
+// Write 实现 stdnet.Conn：直写成功后返回；否则全量入队异步冲刷。
+// Write implements stdnet.Conn: direct write on success, otherwise the whole
 // payload is queued for async flush.
 func (c *conn) Write(p []byte) (int, error) {
 	if len(p) == 0 {
@@ -394,7 +394,7 @@ func (c *conn) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return 0, net.ErrClosed
+		return 0, stdnet.ErrClosed
 	}
 	if !c.writeDeadline.IsZero() && time.Now().After(c.writeDeadline) {
 		c.mu.Unlock()
@@ -465,11 +465,11 @@ func (c *conn) Context() context.Context { return c.ctx }
 
 // LocalAddr 返回本地地址。
 // LocalAddr returns the local address.
-func (c *conn) LocalAddr() net.Addr { return c.local }
+func (c *conn) LocalAddr() stdnet.Addr { return c.local }
 
 // RemoteAddr 返回对端地址。
 // RemoteAddr returns the remote address.
-func (c *conn) RemoteAddr() net.Addr { return c.remote }
+func (c *conn) RemoteAddr() stdnet.Addr { return c.remote }
 
 // tickLoop 周期调用 OnTick；返回值决定下一次间隔。
 // tickLoop calls OnTick periodically; the returned delay sets the next tick.

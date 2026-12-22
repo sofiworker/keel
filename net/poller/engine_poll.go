@@ -30,7 +30,7 @@ func NewEngine(opts ...EngineOption) (EventEngine, error) {
 	}
 	r, w, err := newWakePair()
 	if err != nil {
-		return nil, fmt.Errorf("gpoller: create wake descriptor: %w", err)
+		return nil, fmt.Errorf("poller: create wake descriptor: %w", err)
 	}
 	timeout := -1
 	if d := cfg.pollInterval; d >= 0 {
@@ -53,7 +53,7 @@ func (e *pollEngine) add(fd int, read bool, h Handler) error {
 		return ErrClosed
 	}
 	if err := setNonblock(fd); err != nil {
-		return fmt.Errorf("gpoller: nonblocking fd %d: %w", fd, err)
+		return fmt.Errorf("poller: nonblocking fd %d: %w", fd, err)
 	}
 	next := entry{fd: fd}
 	if prev := e.entries[fd]; prev != nil {
@@ -119,7 +119,7 @@ func (e *pollEngine) interrupt() error {
 		return nil
 	}
 	if _, err := descriptorIO(e.wakeW, []byte{1}, true); err != nil && !wouldBlock(err) {
-		return fmt.Errorf("gpoller: wake: %w", err)
+		return fmt.Errorf("poller: wake: %w", err)
 	}
 	e.waiting = false
 	return nil
@@ -147,7 +147,7 @@ func (e *pollEngine) Poll() error {
 	}
 	if e.polling {
 		e.mu.Unlock()
-		return fmt.Errorf("gpoller: Poll already running")
+		return fmt.Errorf("poller: Poll already running")
 	}
 	e.polling = true
 	e.mu.Unlock()
@@ -201,7 +201,7 @@ func (e *pollEngine) Poll() error {
 		e.waiting = false
 		e.mu.Unlock()
 		if err != nil {
-			return fmt.Errorf("gpoller: poll: %w", err)
+			return fmt.Errorf("poller: poll: %w", err)
 		}
 		if n == 0 {
 			if e.timeout == 0 {
@@ -211,7 +211,7 @@ func (e *pollEngine) Poll() error {
 		}
 		if fds[0].Revents != 0 {
 			if _, err := descriptorIO(e.wakeR, make([]byte, 64), false); err != nil && !wouldBlock(err) {
-				return fmt.Errorf("gpoller: drain wake: %w", err)
+				return fmt.Errorf("poller: drain wake: %w", err)
 			}
 		}
 		for i, ent := range entries {
@@ -227,7 +227,7 @@ func (e *pollEngine) Poll() error {
 			}
 			ev := Event{FD: ent.fd, Readable: flags&pollIn != 0, Writable: flags&pollOut != 0, Hup: flags&pollHup != 0}
 			if flags&pollError != 0 {
-				ev.Err = fmt.Errorf("gpoller: fd %d: poll flags %#x", ent.fd, flags)
+				ev.Err = fmt.Errorf("poller: fd %d: poll flags %#x", ent.fd, flags)
 			}
 			ent.dispatch(ev)
 		}

@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
@@ -20,9 +20,9 @@ func New(ctx context.Context, opts ...Option) (provider *oteladapter.Provider, e
 	}
 	c, err := newConfig(opts)
 	if err != nil {
-		return nil, fmt.Errorf("gotel/otlp: options: %w", err)
+		return nil, fmt.Errorf("otel/otlp: options: %w", err)
 	}
-	var owned []gotel.Shutdowner
+	var owned []keelotel.Shutdowner
 	defer func() {
 		if err == nil {
 			return
@@ -37,7 +37,7 @@ func New(ctx context.Context, opts ...Option) (provider *oteladapter.Provider, e
 	if c.traces {
 		exporter, createErr := newTraceExporter(ctx, c)
 		if createErr != nil {
-			return nil, fmt.Errorf("gotel/otlp: create trace exporter: %w", createErr)
+			return nil, fmt.Errorf("otel/otlp: create trace exporter: %w", createErr)
 		}
 		owned = append(owned, exporter)
 		providerOpts = append(providerOpts, oteladapter.WithTraceExporter(exporter))
@@ -45,7 +45,7 @@ func New(ctx context.Context, opts ...Option) (provider *oteladapter.Provider, e
 	if c.metrics {
 		exporter, createErr := newMetricExporter(ctx, c)
 		if createErr != nil {
-			return nil, fmt.Errorf("gotel/otlp: create metric exporter: %w", createErr)
+			return nil, fmt.Errorf("otel/otlp: create metric exporter: %w", createErr)
 		}
 		reader := sdkmetric.NewPeriodicReader(exporter, sdkmetric.WithInterval(c.metricInterval), sdkmetric.WithTimeout(c.timeout))
 		owned = append(owned, reader)

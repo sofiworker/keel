@@ -1,4 +1,4 @@
-package gretry
+package retry
 
 import (
 	"context"
@@ -348,7 +348,7 @@ func DoWithDefault(ctx context.Context, fn func() error) *RetryResult {
 }
 
 // NextDelay 根据策略、上限与抖动计算第 attempt 次重试（0 起）的延迟时间。
-// 这是仓库内唯一的退避/抖动实现，能力层（ghttp/gsd 等）必须复用它。
+// 这是仓库内唯一的退避/抖动实现，能力层（http/sd 等）必须复用它。
 func NextDelay(attempt int, options ErrorHandlingOptions) time.Duration {
 	var delay time.Duration
 

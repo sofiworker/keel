@@ -1,12 +1,12 @@
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly || windows || aix || solaris
 
-package gnet
+package net
 
 import (
 	"context"
 	"fmt"
 	"io"
-	"net"
+	stdnet "net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,14 +78,14 @@ func TestEchoServer(t *testing.T) {
 	h := &echoHandler{}
 	s, _ := startEchoServer(t, h)
 
-	conn, err := net.Dial("tcp", s.Addr().String())
+	conn, err := stdnet.Dial("tcp", s.Addr().String())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 
-	msg := "hello gnet"
+	msg := "hello net"
 	if _, err := conn.Write([]byte(msg)); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestEchoConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			conn, err := net.Dial("tcp", s.Addr().String())
+			conn, err := stdnet.Dial("tcp", s.Addr().String())
 			if err != nil {
 				errs <- err
 				return
@@ -149,7 +149,7 @@ func TestOnOpenOnClose(t *testing.T) {
 	h := &echoHandler{opened: make(chan Conn, 8)}
 	s, _ := startEchoServer(t, h)
 
-	conn, err := net.Dial("tcp", s.Addr().String())
+	conn, err := stdnet.Dial("tcp", s.Addr().String())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestReadDeadline(t *testing.T) {
 	h := &echoHandler{opened: make(chan Conn, 1)}
 	s, _ := startEchoServer(t, h)
 
-	netConn, err := net.Dial("tcp", s.Addr().String())
+	netConn, err := stdnet.Dial("tcp", s.Addr().String())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestReadDeadline(t *testing.T) {
 
 // isTimeout 判断是否为超时错误。
 func isTimeout(err error) bool {
-	if ne, ok := err.(net.Error); ok {
+	if ne, ok := err.(stdnet.Error); ok {
 		return ne.Timeout()
 	}
 	return false

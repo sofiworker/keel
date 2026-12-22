@@ -53,29 +53,29 @@ func TestCalculateDelay(t *testing.T) {
 	opts.BackoffMultiplier = 2.0
 	opts.MaxRetryDelay = 100 * time.Millisecond
 
-	gopts := gretry.ErrorHandlingOptions{
+	gopts := retry.ErrorHandlingOptions{
 		RetryDelay:        opts.RetryDelay,
 		BackoffMultiplier: opts.BackoffMultiplier,
 		MaxRetryDelay:     opts.MaxRetryDelay,
 	}
 
 	opts.RetryStrategy = RetryStrategyFixed
-	gopts.RetryStrategy = gretry.RetryStrategyFixed
-	d := gretry.NextDelay(0, gopts)
+	gopts.RetryStrategy = retry.RetryStrategyFixed
+	d := retry.NextDelay(0, gopts)
 	if d < 10*time.Millisecond {
 		t.Errorf("expected >= 10ms, got %v", d)
 	}
 
 	opts.RetryStrategy = RetryStrategyLinear
-	gopts.RetryStrategy = gretry.RetryStrategyLinear
-	d = gretry.NextDelay(1, gopts) // 10 * 2 = 20ms
+	gopts.RetryStrategy = retry.RetryStrategyLinear
+	d = retry.NextDelay(1, gopts) // 10 * 2 = 20ms
 	if d < 20*time.Millisecond {
 		t.Errorf("expected >= 20ms, got %v", d)
 	}
 
 	opts.RetryStrategy = RetryStrategyExponential
-	gopts.RetryStrategy = gretry.RetryStrategyExponential
-	d = gretry.NextDelay(1, gopts) // 10 * 2^1 = 20ms
+	gopts.RetryStrategy = retry.RetryStrategyExponential
+	d = retry.NextDelay(1, gopts) // 10 * 2^1 = 20ms
 	if d < 20*time.Millisecond {
 		t.Errorf("expected >= 20ms, got %v", d)
 	}

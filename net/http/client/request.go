@@ -90,7 +90,7 @@ type Request struct {
 // http.Client.Timeout, which also times body reads).
 func (r *Request) SetContext(ctx context.Context) *Request {
 	if ctx == nil {
-		r.record(fmt.Errorf("ghttp/client: nil context"))
+		r.record(fmt.Errorf("http/client: nil context"))
 		return r
 	}
 	r.ctx = ctx
@@ -556,7 +556,7 @@ func applyPathParams(rawURL string, params map[string]string) (string, error) {
 		name := rawURL[i+1 : i+end]
 		value, ok := params[name]
 		if !ok {
-			return "", fmt.Errorf("ghttp/client: path parameter %q has no value", name)
+			return "", fmt.Errorf("http/client: path parameter %q has no value", name)
 		}
 		b.WriteString(url.PathEscape(value))
 		i += end + 1
@@ -579,7 +579,7 @@ func resolveURL(baseURL, rawURL string, query url.Values) (string, error) {
 	}
 	u, err := url.Parse(full)
 	if err != nil {
-		return "", fmt.Errorf("ghttp/client: invalid URL %q: %w", full, err)
+		return "", fmt.Errorf("http/client: invalid URL %q: %w", full, err)
 	}
 	raw := query.Get(rawQuerySentinel)
 	q := u.Query()

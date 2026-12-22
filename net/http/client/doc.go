@@ -1,7 +1,7 @@
-// Package client 是 ghttp 的 HTTP 客户端：一个建立在标准库 net/http 之上、
-// 与 ghttp server 同一套语义与扩展模型的编排层。
-// Package client is ghttp's HTTP client: an orchestration layer built on the
-// standard library's net/http, sharing the ghttp server's semantics and extension
+// Package client 是 http 的 HTTP 客户端：一个建立在标准库 net/http 之上、
+// 与 http server 同一套语义与扩展模型的编排层。
+// Package client is http's HTTP client: an orchestration layer built on the
+// standard library's net/http, sharing the http server's semantics and extension
 // model.
 //
 // # 定位 / Stance
@@ -43,11 +43,11 @@
 //
 // # 包边界 / Package boundary
 //
-// 本包不 import ghttp 父包，因此只使用 client 的程序不会链入 server 框架。两端共享的
+// 本包不 import http 父包，因此只使用 client 的程序不会链入 server 框架。两端共享的
 // 线格式层（严格 JSON/XML 解码、Content-Type 规范化、SSE 线格式、日志单行化、HTTP 状态码
 // 契约）位于公开包 net/http/wire，依赖方向是两端都指向 wire；StatusCoder 经类型别名在本包
 // 导出，与 server 侧及 wire.StatusCoder 是同一个类型。
-// This package does not import the ghttp parent, so a program using only the client
+// This package does not import the http parent, so a program using only the client
 // does not link the server framework. The wire-format layer shared by both sides
 // (strict JSON/XML decoding, Content-Type normalization, the SSE wire format,
 // single-line log fields, the HTTP status contract) lives in the public package

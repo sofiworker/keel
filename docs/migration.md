@@ -14,7 +14,7 @@ Keel client. The Go standard library uses the short import `"net/http"`.
 | `http` | `net/http` |
 | `http/client` | `net/http/client` |
 | `http/wire` | `net/http/wire` |
-| `http/adapters/gotel` | `net/http/adapters/gotel` |
+| `http/adapters/otel` | `net/http/adapters/otel` |
 | `resolver` | `net/resolver` |
 | `net/actor` | `net/stream/actor` |
 | `net/codec` | `net/stream/codec` |
@@ -36,45 +36,32 @@ Keel root to check the complete network tree. See the [package guide](networking
 
 ## Repository and import paths
 
-The repository is now `github.com/sofiworker/keel`. Update the module prefix
-from `github.com/sofiworker/gk`, then update the first package path segment:
+The repository module is `github.com/sofiworker/keel`. The current top-level package
+paths and declared identifiers are listed below. The package identifier is the name
+used by Go selectors unless the caller chooses an explicit import alias.
 
-| Previous | Current | Previous | Current |
-| --- | --- | --- | --- |
-| `gai` | `agent` | `gcache` | `cache` |
-| `gcompress` | `compress` | `gconfig` | `config` |
-| `gcrypt` | `crypt` | `ghttp` | `net/http` |
-| `glog` | `log` | `gnet` | `net` |
-| `gotel` | `otel` | `gpoller` | `net/poller` |
-| `gresolver` | `net/resolver` | `gretry` | `retry` |
-| `grx` | `rx` | `gsd` | `sd` |
-| `gsql` | `sql` | `gerr` | `gerr` (unchanged) |
-
-For `gnet` subpackages, apply the [network mapping](#network-imports) after
-changing `gnet` to `net`. For example, `gnet/pcap` becomes `net/capture/pcap`.
-The independent telemetry backend modules live at `otel/adapters/*`.
-
-Update imports, application `require`/`replace` directives, scripts and CI working
-directories, then run `go mod tidy` and application tests. The four backend modules
-must also be checked separately.
-
-## Package identifiers
-
-Several folders currently retain their previous package declarations. Go takes the default
-import identifier from the declaration, not from the last directory in the path:
-
-| Directory | Declared package | Suggested explicit alias |
+| Package | Import path | Declared package |
 | --- | --- | --- |
-| `cache` | `gcache` | `cache` |
-| `net/http` | `ghttp` | `keelhttp` |
-| `log` | `glog` | `keellog` |
-| `net` | `gnet` | `keelnet` |
-| `otel` | `gotel` | `telemetry` |
-| `retry` | `gretry` | `retry` |
-| `net/http/adapters/gotel` | `ghttpotel` | `httpotel` |
+| `agent` | `agent` | `agent` |
+| `cache` | `cache` | `cache` |
+| `compress` | `compress` | `compress` |
+| `config` | `config` | `config` |
+| `crypt` | `crypt` | `crypt` |
+| `err` | `err` | `err` |
+| `log` | `log` | `log` |
+| `net` | `net` | `net` |
+| `net/http` | `net/http` | `http` |
+| `net/http/client` | `net/http/client` | `client` |
+| `net/http/adapters/otel` | `net/http/adapters/otel` | `httpotel` |
+| `net/poller` | `net/poller` | `poller` |
+| `otel` | `otel` | `otel` |
+| `retry` | `retry` | `retry` |
+| `rx` | `rx` | `rx` |
+| `sd` | `sd` | `sd` |
+| `sql` | `sql` | `sql` |
 
-Existing detailed guides may use these declared identifiers. Explicit aliases make code work
-with the current declarations and avoid collisions with standard or vendor packages:
+Use explicit aliases only where they clarify a collision with the standard library
+or another dependency:
 
 ```go
 import (
@@ -85,7 +72,7 @@ import (
 
 ## Instrumentation scope
 
-The managed OTel adapter currently uses `github.com/sofiworker/keel/gotel`
+The managed OTel adapter currently uses `github.com/sofiworker/keel/otel`
 as its default scope name. The folder rename does not change that runtime string.
 Use `WithInstrumentationName` to set an explicit name when dashboards or queries depend on it.
 

@@ -1,6 +1,6 @@
 //go:build darwin || freebsd || netbsd || openbsd || dragonfly
 
-package gnet
+package net
 
 import (
 	"golang.org/x/sys/unix"

@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"fmt"
 	"io"
 	"log"
-	"net/http"
+	stdhttp "net/http"
 	"os"
 	"runtime/debug"
 
@@ -39,9 +39,9 @@ func RecoveryWithHandler(out io.Writer, handler func(context.Context, *Request, 
 		return func(ctx context.Context, req *Request, resp *Response) (err error) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					// http.ErrAbortHandler 是 net/http 约定的"静默中止"信号，原样继续传播
-					// http.ErrAbortHandler is net/http's "abort silently" signal; keep propagating it
-					if rec == http.ErrAbortHandler {
+					// stdhttp.ErrAbortHandler 是 net/http 约定的"静默中止"信号，原样继续传播
+					// stdhttp.ErrAbortHandler is net/http's "abort silently" signal; keep propagating it
+					if rec == stdhttp.ErrAbortHandler {
 						panic(rec)
 					}
 
@@ -54,6 +54,7 @@ func RecoveryWithHandler(out io.Writer, handler func(context.Context, *Request, 
 						logger.Printf("panic recovered: %s\n%s", wire.LogToken(fmt.Sprint(rec)), stack)
 					}
 
+					resp.discardBuffered()
 					// 如果已经写入响应，不再处理
 					// If response already written, don't handle
 					if resp.written {
@@ -71,9 +72,9 @@ func RecoveryWithHandler(out io.Writer, handler func(context.Context, *Request, 
 					// By default turn it into a 500 for the error chain, so the body matches
 					// other errors and the panic value never leaks
 					err = HTTPError{
-						Status:  http.StatusInternalServerError,
+						Status:  stdhttp.StatusInternalServerError,
 						Message: ErrInternalServerError.Message,
-						Cause:   fmt.Errorf("ghttp: panic recovered: %v", rec),
+						Cause:   fmt.Errorf("http: panic recovered: %v", rec),
 					}
 				}
 			}()

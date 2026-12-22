@@ -133,7 +133,7 @@ func TestBuilder_Subquery(t *testing.T) {
 			t.Fatal("ToSQL() was expected to return an error, but it didn't")
 		}
 
-		expectedError := "gsql: failed to build subquery: gsql: table name not specified"
+		expectedError := "sql: failed to build subquery: sql: table name not specified"
 		if err.Error() != expectedError {
 			t.Errorf("Expected error message '%s', got '%s'", expectedError, err.Error())
 		}
@@ -255,7 +255,7 @@ func TestBuilder_UnsafeUpdate(t *testing.T) {
 		t.Fatal("Expected an error for unsafe update, but got nil")
 	}
 
-	expectedErr := "gsql: unsafe update without where clause"
+	expectedErr := "sql: unsafe update without where clause"
 	if err.Error() != expectedErr {
 		t.Errorf("Expected error '%s', got '%s'", expectedErr, err.Error())
 	}
@@ -272,11 +272,11 @@ func TestBuilderTxContextNestedSavepoint(t *testing.T) {
 	ctx := context.Background()
 
 	mock.ExpectBegin()
-	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO users (id) VALUES (?)")).
 		WithArgs(1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec(regexp.QuoteMeta("RELEASE SAVEPOINT gsql_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(regexp.QuoteMeta("RELEASE SAVEPOINT db_sp_1")).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	err = db.TxContext(ctx, func(tx *Tx) error {

@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"bytes"
 	"context"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -14,14 +14,14 @@ import (
 // mockResponseWriter 是用于基准测试的轻量级 ResponseWriter。
 // mockResponseWriter is a lightweight ResponseWriter for benchmarking.
 type mockResponseWriter struct {
-	header     http.Header
+	header     stdhttp.Header
 	statusCode int
 	written    int
 }
 
-func (m *mockResponseWriter) Header() http.Header {
+func (m *mockResponseWriter) Header() stdhttp.Header {
 	if m.header == nil {
-		m.header = make(http.Header)
+		m.header = make(stdhttp.Header)
 	}
 	return m.header
 }
@@ -52,7 +52,7 @@ func TestRecovery(t *testing.T) {
 	}
 
 	err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/panic",
 		compiledHandler: handler,
 	})
@@ -61,10 +61,10 @@ func TestRecovery(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/panic", nil)
 	s.ServeHTTP(w, r)
 
-	if w.Code != http.StatusInternalServerError {
+	if w.Code != stdhttp.StatusInternalServerError {
 		t.Errorf("expected status 500, got %d", w.Code)
 	}
 
@@ -82,7 +82,7 @@ func TestRecoveryCustomHandler(t *testing.T) {
 	customHandlerCalled := false
 	customHandler := func(ctx context.Context, req *Request, resp *Response, rec any) {
 		customHandlerCalled = true
-		resp.WriteHeader(http.StatusServiceUnavailable)
+		resp.WriteHeader(stdhttp.StatusServiceUnavailable)
 		if _, err := resp.Write([]byte("custom recovery")); err != nil {
 			t.Errorf("write recovery response: %v", err)
 		}
@@ -95,7 +95,7 @@ func TestRecoveryCustomHandler(t *testing.T) {
 	}
 
 	err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/panic",
 		compiledHandler: handler,
 	})
@@ -104,14 +104,14 @@ func TestRecoveryCustomHandler(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/panic", nil)
 	s.ServeHTTP(w, r)
 
 	if !customHandlerCalled {
 		t.Error("custom handler was not called")
 	}
 
-	if w.Code != http.StatusServiceUnavailable {
+	if w.Code != stdhttp.StatusServiceUnavailable {
 		t.Errorf("expected status 503, got %d", w.Code)
 	}
 
@@ -135,7 +135,7 @@ func TestLogger(t *testing.T) {
 	}
 
 	err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	})
@@ -144,7 +144,7 @@ func TestLogger(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/test", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/test", nil)
 	s.ServeHTTP(w, r)
 
 	logOutput := logBuf.String()
@@ -181,17 +181,17 @@ func TestLoggerSkipPaths(t *testing.T) {
 		return err
 	}
 
-	if err := s.Register(Route{Method: http.MethodGet, Path: "/health", compiledHandler: handler}); err != nil {
+	if err := s.Register(Route{Method: stdhttp.MethodGet, Path: "/health", compiledHandler: handler}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Register(Route{Method: http.MethodGet, Path: "/test", compiledHandler: handler}); err != nil {
+	if err := s.Register(Route{Method: stdhttp.MethodGet, Path: "/test", compiledHandler: handler}); err != nil {
 		t.Fatal(err)
 	}
 
 	// 请求 /health（应跳过日志）
 	// Request /health (should skip logging)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/health", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/health", nil)
 	s.ServeHTTP(w, r)
 
 	if logBuf.Len() > 0 {
@@ -202,7 +202,7 @@ func TestLoggerSkipPaths(t *testing.T) {
 	// Request /test (should log)
 	logBuf.Reset()
 	w = httptest.NewRecorder()
-	r = httptest.NewRequest(http.MethodGet, "/test", nil)
+	r = httptest.NewRequest(stdhttp.MethodGet, "/test", nil)
 	s.ServeHTTP(w, r)
 
 	if logBuf.Len() == 0 {
@@ -223,7 +223,7 @@ func TestLoggerWithError(t *testing.T) {
 	}
 
 	err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/error",
 		compiledHandler: handler,
 	})
@@ -232,7 +232,7 @@ func TestLoggerWithError(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/error", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/error", nil)
 	s.ServeHTTP(w, r)
 
 	logOutput := logBuf.String()
@@ -273,11 +273,11 @@ func TestLoggerLineInjection(t *testing.T) {
 			var logBuf bytes.Buffer
 			s := NewServer()
 			s.Use(tt.wrap(&logBuf))
-			if err := s.Register(Raw(http.MethodGet, "/e", tt.handler)); err != nil {
+			if err := s.Register(Raw(stdhttp.MethodGet, "/e", tt.handler)); err != nil {
 				t.Fatalf("Register failed: %v", err)
 			}
 
-			r := httptest.NewRequest(http.MethodGet, "/e", nil)
+			r := httptest.NewRequest(stdhttp.MethodGet, "/e", nil)
 			r.URL.RawQuery = "q=" + url.QueryEscape(forged)
 			s.ServeHTTP(httptest.NewRecorder(), r)
 
@@ -305,7 +305,7 @@ func TestMultipleMiddleware(t *testing.T) {
 	}
 
 	err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	})
@@ -314,10 +314,10 @@ func TestMultipleMiddleware(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/test", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/test", nil)
 	s.ServeHTTP(w, r)
 
-	if w.Code != http.StatusOK {
+	if w.Code != stdhttp.StatusOK {
 		t.Errorf("expected status 200, got %d", w.Code)
 	}
 
@@ -338,7 +338,7 @@ func BenchmarkRecovery(b *testing.B) {
 	}
 
 	if err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	}); err != nil {
@@ -346,7 +346,7 @@ func BenchmarkRecovery(b *testing.B) {
 	}
 
 	w := &mockResponseWriter{}
-	r, _ := http.NewRequest(http.MethodGet, "/test", nil)
+	r, _ := stdhttp.NewRequest(stdhttp.MethodGet, "/test", nil)
 
 	b.ResetTimer()
 	b.ReportAllocs()
@@ -369,7 +369,7 @@ func BenchmarkLogger(b *testing.B) {
 	}
 
 	if err := s.Register(Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	}); err != nil {
@@ -377,7 +377,7 @@ func BenchmarkLogger(b *testing.B) {
 	}
 
 	w := &mockResponseWriter{}
-	r, _ := http.NewRequest(http.MethodGet, "/test", nil)
+	r, _ := stdhttp.NewRequest(stdhttp.MethodGet, "/test", nil)
 
 	b.ResetTimer()
 	b.ReportAllocs()

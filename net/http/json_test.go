@@ -1,10 +1,11 @@
-package ghttp
+package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,12 +24,12 @@ func TestWriteJSON_Success(t *testing.T) {
 	rec := httptest.NewRecorder()
 	resp := &Response{Writer: rec}
 
-	if err := WriteJSON(resp, http.StatusOK, user); err != nil {
+	if err := WriteJSON(resp, stdhttp.StatusOK, user); err != nil {
 		t.Fatalf("WriteJSON() error = %v", err)
 	}
 
-	if rec.Code != http.StatusOK {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != stdhttp.StatusOK {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusOK)
 	}
 
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
@@ -49,12 +50,12 @@ func TestWriteJSON_Nil(t *testing.T) {
 	rec := httptest.NewRecorder()
 	resp := &Response{Writer: rec}
 
-	if err := WriteJSON(resp, http.StatusNoContent, nil); err != nil {
+	if err := WriteJSON(resp, stdhttp.StatusNoContent, nil); err != nil {
 		t.Fatalf("WriteJSON() error = %v", err)
 	}
 
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusNoContent)
+	if rec.Code != stdhttp.StatusNoContent {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusNoContent)
 	}
 }
 
@@ -64,7 +65,7 @@ func TestWriteJSON_Slice(t *testing.T) {
 	rec := httptest.NewRecorder()
 	resp := &Response{Writer: rec}
 
-	if err := WriteJSON(resp, http.StatusOK, users); err != nil {
+	if err := WriteJSON(resp, stdhttp.StatusOK, users); err != nil {
 		t.Fatalf("WriteJSON() error = %v", err)
 	}
 
@@ -87,7 +88,7 @@ func TestWriteJSON_Map(t *testing.T) {
 	rec := httptest.NewRecorder()
 	resp := &Response{Writer: rec}
 
-	if err := WriteJSON(resp, http.StatusOK, data); err != nil {
+	if err := WriteJSON(resp, stdhttp.StatusOK, data); err != nil {
 		t.Fatalf("WriteJSON() error = %v", err)
 	}
 
@@ -111,10 +112,10 @@ func TestReadJSON_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result CreateUserRequest
-	if err := ReadJSON(ghttpReq, &result); err != nil {
+	if err := ReadJSON(httpReq, &result); err != nil {
 		t.Fatalf("ReadJSON() error = %v", err)
 	}
 
@@ -128,10 +129,10 @@ func TestReadJSON_Success(t *testing.T) {
 
 func TestReadJSON_MissingBody(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", nil)
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result map[string]any
-	err := ReadJSON(ghttpReq, &result)
+	err := ReadJSON(httpReq, &result)
 	if err == nil {
 		t.Fatal("ReadJSON() expected error, got nil")
 	}
@@ -140,8 +141,8 @@ func TestReadJSON_MissingBody(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusBadRequest {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusBadRequest)
+	if httpErr.Status != stdhttp.StatusBadRequest {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -149,10 +150,10 @@ func TestReadJSON_EmptyBody(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", strings.NewReader(""))
 	req.Header.Set("Content-Type", "application/json")
 
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result map[string]any
-	err := ReadJSON(ghttpReq, &result)
+	err := ReadJSON(httpReq, &result)
 	if err == nil {
 		t.Fatal("ReadJSON() expected error, got nil")
 	}
@@ -161,8 +162,8 @@ func TestReadJSON_EmptyBody(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusBadRequest {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusBadRequest)
+	if httpErr.Status != stdhttp.StatusBadRequest {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -171,10 +172,10 @@ func TestReadJSON_InvalidJSON(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result map[string]any
-	err := ReadJSON(ghttpReq, &result)
+	err := ReadJSON(httpReq, &result)
 	if err == nil {
 		t.Fatal("ReadJSON() expected error, got nil")
 	}
@@ -183,8 +184,8 @@ func TestReadJSON_InvalidJSON(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusBadRequest {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusBadRequest)
+	if httpErr.Status != stdhttp.StatusBadRequest {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -193,10 +194,10 @@ func TestReadJSON_UnsupportedMediaType(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/xml")
 
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result map[string]any
-	err := ReadJSON(ghttpReq, &result)
+	err := ReadJSON(httpReq, &result)
 	if err == nil {
 		t.Fatal("ReadJSON() expected error, got nil")
 	}
@@ -205,8 +206,8 @@ func TestReadJSON_UnsupportedMediaType(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusUnsupportedMediaType {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusUnsupportedMediaType)
+	if httpErr.Status != stdhttp.StatusUnsupportedMediaType {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusUnsupportedMediaType)
 	}
 }
 
@@ -219,10 +220,10 @@ func TestReadJSON_DisallowUnknownFields(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result User
-	err := ReadJSON(ghttpReq, &result)
+	err := ReadJSON(httpReq, &result)
 	if err == nil {
 		t.Fatal("ReadJSON() expected error for unknown field, got nil")
 	}
@@ -231,8 +232,8 @@ func TestReadJSON_DisallowUnknownFields(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusBadRequest {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusBadRequest)
+	if httpErr.Status != stdhttp.StatusBadRequest {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -241,10 +242,10 @@ func TestReadJSON_MultipleObjects(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result map[string]any
-	err := ReadJSON(ghttpReq, &result)
+	err := ReadJSON(httpReq, &result)
 	if err == nil {
 		t.Fatal("ReadJSON() expected error for multiple objects, got nil")
 	}
@@ -253,8 +254,8 @@ func TestReadJSON_MultipleObjects(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusBadRequest {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusBadRequest)
+	if httpErr.Status != stdhttp.StatusBadRequest {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -280,10 +281,10 @@ func TestReadJSON_ContentTypeVariants(t *testing.T) {
 				req.Header.Set("Content-Type", tt.contentType)
 			}
 
-			ghttpReq := &Request{Raw: req}
+			httpReq := &Request{Raw: req}
 
 			var result map[string]any
-			err := ReadJSON(ghttpReq, &result)
+			err := ReadJSON(httpReq, &result)
 
 			if tt.shouldPass {
 				if err != nil {
@@ -312,18 +313,18 @@ func TestReadJSON_ErrorMapping(t *testing.T) {
 		wantStatus    int
 		wantFormatErr bool
 	}{
-		{"trailing top-level bracket", `{"name":"a"}]`, 0, http.StatusBadRequest, true},
-		{"second value", `{"name":"a"}{"name":"b"}`, 0, http.StatusBadRequest, true},
-		{"syntax error", `{"name":`, 0, http.StatusBadRequest, true},
-		{"over limit", `{"name":"` + strings.Repeat("x", 64) + `"}`, 16, http.StatusRequestEntityTooLarge, false},
+		{"trailing top-level bracket", `{"name":"a"}]`, 0, stdhttp.StatusBadRequest, true},
+		{"second value", `{"name":"a"}{"name":"b"}`, 0, stdhttp.StatusBadRequest, true},
+		{"syntax error", `{"name":`, 0, stdhttp.StatusBadRequest, true},
+		{"over limit", `{"name":"` + strings.Repeat("x", 64) + `"}`, 16, stdhttp.StatusRequestEntityTooLarge, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			raw := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
+			raw := httptest.NewRequest(stdhttp.MethodPost, "/", strings.NewReader(tt.body))
 			raw.Header.Set("Content-Type", "application/json")
 			if tt.limit > 0 {
-				raw.Body = http.MaxBytesReader(httptest.NewRecorder(), raw.Body, tt.limit)
+				raw.Body = stdhttp.MaxBytesReader(httptest.NewRecorder(), raw.Body, tt.limit)
 			}
 
 			var p payload
@@ -342,11 +343,11 @@ func TestReadJSON_ErrorMapping(t *testing.T) {
 // TestReadJSON_TruncatedBody 测试声明了长度却没有内容时判为 400。
 // TestReadJSON_TruncatedBody tests that a declared length with no content is a 400.
 func TestReadJSON_TruncatedBody(t *testing.T) {
-	raw := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(""))
+	raw := httptest.NewRequest(stdhttp.MethodPost, "/", strings.NewReader(""))
 	raw.ContentLength = 10
 	var v map[string]any
 	err := ReadJSON(&Request{Raw: raw}, &v)
-	if wire.StatusOf(err) != http.StatusBadRequest || !errors.Is(err, wire.ErrInvalidFormat) {
+	if wire.StatusOf(err) != stdhttp.StatusBadRequest || !errors.Is(err, wire.ErrInvalidFormat) {
 		t.Fatalf("err = %v, want 400 wrapping ErrInvalidFormat", err)
 	}
 }
@@ -367,7 +368,7 @@ func TestWriteJSON_ReadJSON_RoundTrip(t *testing.T) {
 	rec.Body = &buf
 	resp := &Response{Writer: rec}
 
-	if err := WriteJSON(resp, http.StatusOK, original); err != nil {
+	if err := WriteJSON(resp, stdhttp.StatusOK, original); err != nil {
 		t.Fatalf("WriteJSON() error = %v", err)
 	}
 
@@ -375,14 +376,25 @@ func TestWriteJSON_ReadJSON_RoundTrip(t *testing.T) {
 	// Read JSON
 	req := httptest.NewRequest("POST", "/users", bytes.NewReader(rec.Body.Bytes()))
 	req.Header.Set("Content-Type", "application/json")
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
 	var result User
-	if err := ReadJSON(ghttpReq, &result); err != nil {
+	if err := ReadJSON(httpReq, &result); err != nil {
 		t.Fatalf("ReadJSON() error = %v", err)
 	}
 
 	if result != original {
 		t.Errorf("Round-trip failed: got %+v, want %+v", result, original)
+	}
+}
+
+func TestReadJSONCompressedSyntaxError(t *testing.T) {
+	req := &Request{Raw: httptest.NewRequest("POST", "/", strings.NewReader(decGzip(t, "{")))}
+	req.Raw.Header.Set("Content-Encoding", "gzip")
+	err := Decompress()(func(_ context.Context, req *Request, _ *Response) error {
+		return ReadJSON(req, &coreUser{})
+	})(req.Context(), req, newTestResp())
+	if !errors.Is(err, wire.ErrInvalidFormat) || StatusFromError(err) != stdhttp.StatusBadRequest {
+		t.Fatalf("expected JSON format error, got %v", err)
 	}
 }

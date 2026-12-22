@@ -3,11 +3,11 @@ package otel
 import (
 	"fmt"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	"go.opentelemetry.io/otel/attribute"
 )
 
-func attributes(values []gotel.KeyValue) []attribute.KeyValue {
+func attributes(values []keelotel.KeyValue) []attribute.KeyValue {
 	result := make([]attribute.KeyValue, 0, len(values))
 	for _, kv := range values {
 		key := attribute.Key(kv.Key)

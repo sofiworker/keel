@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
@@ -180,7 +180,7 @@ func TestInFlightServer503(t *testing.T) {
 	block, started := make(chan struct{}), make(chan struct{})
 	s := NewServer()
 	s.Use(MaxInFlight(1))
-	if err := s.Register(Raw(http.MethodGet, "/x", func(context.Context, *Request, *Response) error {
+	if err := s.Register(Raw(stdhttp.MethodGet, "/x", func(context.Context, *Request, *Response) error {
 		close(started)
 		<-block
 		return nil
@@ -191,7 +191,7 @@ func TestInFlightServer503(t *testing.T) {
 	go func() { coreDo(s, "GET", "/x", ""); close(done) }()
 	<-started
 	rec := coreDo(s, "GET", "/x", "")
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "1" {
+	if rec.Code != stdhttp.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "1" {
 		t.Fatalf("code=%d headers=%v", rec.Code, rec.Header())
 	}
 	close(block)

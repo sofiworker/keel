@@ -1,9 +1,9 @@
-package gnet
+package net
 
 import (
 	"errors"
 	"io"
-	"net"
+	stdnet "net"
 )
 
 // NamedMatcher 是协议识别器：名称 + 首字节匹配函数。
@@ -15,7 +15,7 @@ type NamedMatcher struct {
 
 // ErrNoProtocolMatch 表示没有识别器匹配。
 // ErrNoProtocolMatch means no matcher matched.
-var ErrNoProtocolMatch = errors.New("gnet: no protocol matcher matched")
+var ErrNoProtocolMatch = errors.New("net: no protocol matcher matched")
 
 // MatchTLS 识别 TLS ClientHello：记录层首字节为 0x16。
 // MatchTLS detects a TLS ClientHello: the first record byte is 0x16.
@@ -42,7 +42,7 @@ func MatchHTTP(head []byte) bool {
 // matchers in order; it returns the matched name and a new conn with the read
 // bytes replayed. On no match it returns ErrNoProtocolMatch and the conn stays
 // usable.
-func DetectProtocol(conn net.Conn, peek int, matchers []NamedMatcher) (string, net.Conn, error) {
+func DetectProtocol(conn stdnet.Conn, peek int, matchers []NamedMatcher) (string, stdnet.Conn, error) {
 	if peek < 1 {
 		peek = 1
 	}
@@ -64,7 +64,7 @@ func DetectProtocol(conn net.Conn, peek int, matchers []NamedMatcher) (string, n
 // prefixedConn 是带前缀回灌的连接包装。
 // prefixedConn wraps a conn and replays the peeked prefix on Read.
 type prefixedConn struct {
-	net.Conn
+	stdnet.Conn
 	prefix []byte
 }
 

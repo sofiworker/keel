@@ -23,7 +23,7 @@ Documentation for the current development version. See the [project overview](..
 | [`compress`](compress.md) | Gzip, zlib, flate and archives |
 | [`config`](configuration.md) | File, environment and remote configuration |
 | [`crypt`](crypt.md) | Encryption and signing |
-| [`gerr`](errors.md) | Error trees, kinds and codes |
+| [`err`](errors.md) | Error trees, kinds and codes |
 | [`log`](logging.md) | Structured logs and rotation |
 | [`net`](networking.md) | Reactor, capture, packets and forwarding |
 | [`net/http`](http.md) | Routing, binding, middleware and OpenAPI |

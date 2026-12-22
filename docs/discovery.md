@@ -12,7 +12,7 @@ Service discovery, registration, health checking and load balancing.
 import "github.com/sofiworker/keel/sd"
 ```
 
-Provides etcd registration/discovery, HTTP health checks and multiple load-balancing strategies (round-robin, random, weighted, least connections); retry logic reuses `gretry`.
+Provides etcd registration/discovery, HTTP health checks and multiple load-balancing strategies (round-robin, random, weighted, least connections); retry logic reuses `retry`.
 
 ## Snapshot Listeners
 

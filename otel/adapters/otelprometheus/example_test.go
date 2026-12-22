@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
 	"github.com/sofiworker/keel/otel/adapters/otelprometheus"
 )
@@ -20,9 +20,9 @@ func ExampleNew() {
 		fmt.Println(err)
 		return
 	}
-	counter, err := provider.Counter("http.requests", gotel.WithAttributeKeys("method"))
+	counter, err := provider.Counter("http.requests", keelotel.WithAttributeKeys("method"))
 	if err == nil {
-		counter.Increment(ctx, gotel.KV("method", "GET"))
+		counter.Increment(ctx, keelotel.KV("method", "GET"))
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", provider.Handler())

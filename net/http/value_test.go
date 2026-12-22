@@ -1,7 +1,7 @@
-package ghttp
+package http
 
 import (
-	"net/http"
+	stdhttp "net/http"
 	"net/url"
 	"testing"
 )
@@ -365,7 +365,7 @@ func TestPathValue(t *testing.T) {
 }
 
 func TestQueryValue(t *testing.T) {
-	rawReq := &http.Request{
+	rawReq := &stdhttp.Request{
 		URL: &url.URL{
 			RawQuery: "page=1&limit=20&tags=go&tags=rust",
 		},
@@ -395,7 +395,7 @@ func TestQueryValue(t *testing.T) {
 }
 
 func TestQueryValues(t *testing.T) {
-	rawReq := &http.Request{
+	rawReq := &stdhttp.Request{
 		URL: &url.URL{
 			RawQuery: "tags=go&tags=rust&tags=python",
 		},
@@ -425,8 +425,8 @@ func TestQueryValues(t *testing.T) {
 }
 
 func TestHeaderValue(t *testing.T) {
-	rawReq := &http.Request{
-		Header: http.Header{
+	rawReq := &stdhttp.Request{
+		Header: stdhttp.Header{
 			"Authorization": []string{"Bearer token123"},
 			"Content-Type":  []string{"application/json"},
 		},
@@ -456,8 +456,8 @@ func TestHeaderValue(t *testing.T) {
 }
 
 func TestCookieValue(t *testing.T) {
-	rawReq := &http.Request{
-		Header: http.Header{
+	rawReq := &stdhttp.Request{
+		Header: stdhttp.Header{
 			"Cookie": []string{"session=abc123; user=test"},
 		},
 	}
@@ -486,11 +486,11 @@ func TestCookieValue(t *testing.T) {
 }
 
 func TestRequestInput_ValueMethods(t *testing.T) {
-	rawReq := &http.Request{
+	rawReq := &stdhttp.Request{
 		URL: &url.URL{
 			RawQuery: "page=1",
 		},
-		Header: http.Header{
+		Header: stdhttp.Header{
 			"Authorization": []string{"Bearer token"},
 		},
 	}

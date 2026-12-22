@@ -4,9 +4,21 @@
 
 [Source](../net/http/) · `github.com/sofiworker/keel/net/http`
 
-The currently declared package is `ghttp`. It provides routing, typed request binding,
+The currently declared package is `http`. It provides routing, typed request binding,
 middleware and OpenAPI support on top of the standard library's `net/http`.
 See the [handler example](usage.md#http-handler) and the [reactor listener example](networking.md#serving-http-with-listen).
+
+## Server lifecycle and routes
+
+One `Server` runs one listener at a time. Concurrent starts, including the TLS and
+context variants, return `ErrServerRunning`. The caller keeps ownership of a rejected
+listener. You can retry a failed listen. After `Shutdown` or `Close`, starts return
+`ErrServerClosed`. Registering a health check again with the same name replaces it.
+
+Register `/org/:org/files/:id` before `/org/:org/files/*path` to handle a single
+file ID first and fall back to a nested path. A request for `/org/acme/files/a/b`
+sets `org` to `acme` and `path` to `/a/b`. Repeating a method and normalized
+template returns `ErrRouteConflict`.
 
 ## Parameter access
 
@@ -29,9 +41,9 @@ Path validation, 405/Allow handling and body limits are enabled by default.
 For traffic validated by a trusted gateway, these options reduce hot-path work:
 
 ```go
-server := ghttp.NewServer(
-    ghttp.WithUnsafeSkipPathValidation(),
-    ghttp.WithMethodNotAllowed(false),
+server := http.NewServer(
+    http.WithUnsafeSkipPathValidation(),
+    http.WithMethodNotAllowed(false),
 )
 ```
 
@@ -39,34 +51,68 @@ Disabling method-not-allowed handling makes unmatched methods return 404.
 `WithUnlimitedBody()` or `WithBodyLimit(-1)` disables a route body limit;
 use only for trusted, rate-limited input.
 
+## Uploads and decompression
+
+`WithMaxBodyBytes` and its route override `WithBodyLimit` cap the transmitted body
+before middleware reads it. `Decompress` can run globally or per route.
+`WithDecompressMaxBytes` separately caps decoded bytes. Both limits default to
+32 MiB and return 413 on overrun. Disabling the route limit leaves the decoded limit in place.
+
+`FormInput` removes its temporary upload files when the request ends, including
+when middleware copies the request. Close open files and copy any data you need
+before returning from the handler.
+
+## Responses, observation and SSE
+
+An interim status such as 103 leaves the final status open. Status 101 commits the
+upgrade. Error mapping accepts both `HTTPError` and `*HTTPError`, including wrapped
+errors. The error handler receives `req.Context()` with the request ID even when
+`Timeout` wraps `RequestID`.
+
+`Observe`, access logs and the OpenTelemetry adapter record status and response size
+after error handling. `RequestInfo.Err` is the error returned by the next handler.
+Place `Observe` outside `Gzip` and `ETag` to include errors from the final write.
+`Recovery` can discard buffered content on panic until the response is sent.
+Custom middleware can use `defer resp.OnFinish(fn)` to read final values before
+the server recycles the request. A standalone `Response` runs the callback immediately.
+
+When the writer supports deadlines, `NewSSEWriter` applies the serving HTTP server's
+write timeout to each event or heartbeat and clears it between writes. The default
+is 15 seconds. Request context deadlines still apply to the whole stream.
+
 ## OpenAPI and rate limiting
 
 Routes participate in `OpenAPIDocument` by default. Use `WithOpenAPIHidden()`
 or `WithOpenAPIExpose(bool)` for internal and health routes.
 
+OpenAPI uses the media types declared by the selected input and output codecs.
+`FormInput` advertises URL-encoded and multipart forms, and `TextOutput` advertises
+`text/plain`. Custom codecs can implement `MediaTyped` with `MediaTypes() []string`.
+Explicit codecs without a declaration default to JSON in the document.
+
 Rate limiting uses the framework error handler by default. Supply
 `WithRateLimitRejectHandler` for a custom response; Retry-After is still written:
 
 ```go
-ghttp.WithRateLimitRejectHandler(func(ctx context.Context, req *ghttp.Request, resp *ghttp.Response) error {
+http.WithRateLimitRejectHandler(func(ctx context.Context, req *http.Request, resp *http.Response) error {
     resp.WriteHeader(http.StatusTooManyRequests)
     _, err := resp.Write([]byte(`{"error":"rate limit"}`))
     return err
 })
 ```
 
-Here `http` denotes the standard library and `ghttp` the Keel package.
+Here `http` denotes the standard library and `http` the Keel package.
 
 ## WebSocket routes
 
 `WS(path, handler, opts...)` uses the same argument order as other routes.
-The handler is `func(context.Context, *ghttp.Request, *ghttp.Response) error`.
+The handler is `func(context.Context, *http.Request, *http.Response) error`.
 It invokes the chosen WebSocket library's upgrade function and owns the resulting connection:
 
 ```go
-route := ghttp.WS("/ws", websocketHandler,
-    ghttp.WithMiddleware(auth),
-    ghttp.WithDoc("Chat", "WebSocket endpoint"),
+route := http.WS("/ws", websocketHandler,
+    http.WithMiddleware(auth),
+    http.WithDoc("Chat", "WebSocket endpoint"),
 )
 ```
 

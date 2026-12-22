@@ -16,7 +16,7 @@ func TestRootPackageDoesNotImportViperRemote(t *testing.T) {
 
 	for _, imp := range file.Imports {
 		if imp.Path.Value == `"github.com/spf13/viper/remote"` {
-			t.Fatal("gconfig root package must not import github.com/spf13/viper/remote by default")
+			t.Fatal("config root package must not import github.com/spf13/viper/remote by default")
 		}
 	}
 }

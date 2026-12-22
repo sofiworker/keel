@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"bytes"
 	"errors"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -16,11 +16,11 @@ import (
 func TestReply_BasicFields(t *testing.T) {
 	reply := Reply[string]{
 		Body:   "test body",
-		Status: http.StatusCreated,
-		Headers: http.Header{
+		Status: stdhttp.StatusCreated,
+		Headers: stdhttp.Header{
 			"X-Custom-Header": []string{"custom-value"},
 		},
-		Cookies: []*http.Cookie{
+		Cookies: []*stdhttp.Cookie{
 			{Name: "session", Value: "abc123", Path: "/"},
 		},
 	}
@@ -28,8 +28,8 @@ func TestReply_BasicFields(t *testing.T) {
 	if reply.Body != "test body" {
 		t.Errorf("Reply.Body = %q, want %q", reply.Body, "test body")
 	}
-	if reply.Status != http.StatusCreated {
-		t.Errorf("Reply.Status = %d, want %d", reply.Status, http.StatusCreated)
+	if reply.Status != stdhttp.StatusCreated {
+		t.Errorf("Reply.Status = %d, want %d", reply.Status, stdhttp.StatusCreated)
 	}
 	if reply.Headers.Get("X-Custom-Header") != "custom-value" {
 		t.Errorf("Reply.Headers incorrect")
@@ -58,14 +58,14 @@ func TestFileReply_ServeFile_FromPath(t *testing.T) {
 	req := httptest.NewRequest("GET", "/file", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	if err := fileReply.ServeFile(resp, ghttpReq); err != nil {
+	if err := fileReply.ServeFile(resp, httpReq); err != nil {
 		t.Fatalf("ServeFile() error = %v", err)
 	}
 
-	if rec.Code != http.StatusOK {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != stdhttp.StatusOK {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusOK)
 	}
 
 	if got := rec.Body.String(); got != string(content) {
@@ -93,14 +93,14 @@ func TestFileReply_ServeFile_FromReader(t *testing.T) {
 	req := httptest.NewRequest("GET", "/file", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	if err := fileReply.ServeFile(resp, ghttpReq); err != nil {
+	if err := fileReply.ServeFile(resp, httpReq); err != nil {
 		t.Fatalf("ServeFile() error = %v", err)
 	}
 
-	if rec.Code != http.StatusOK {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != stdhttp.StatusOK {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusOK)
 	}
 
 	if got := rec.Body.String(); got != string(content) {
@@ -124,9 +124,9 @@ func TestFileReply_ServeFile_Attachment(t *testing.T) {
 	req := httptest.NewRequest("GET", "/download", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	if err := fileReply.ServeFile(resp, ghttpReq); err != nil {
+	if err := fileReply.ServeFile(resp, httpReq); err != nil {
 		t.Fatalf("ServeFile() error = %v", err)
 	}
 
@@ -148,9 +148,9 @@ func TestFileReply_ServeFile_NotFound(t *testing.T) {
 	req := httptest.NewRequest("GET", "/file", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	err := fileReply.ServeFile(resp, ghttpReq)
+	err := fileReply.ServeFile(resp, httpReq)
 	if err == nil {
 		t.Fatal("ServeFile() expected error, got nil")
 	}
@@ -159,8 +159,8 @@ func TestFileReply_ServeFile_NotFound(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusNotFound {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusNotFound)
+	if httpErr.Status != stdhttp.StatusNotFound {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusNotFound)
 	}
 }
 
@@ -171,9 +171,9 @@ func TestFileReply_ServeFile_NoPathNoReader(t *testing.T) {
 	req := httptest.NewRequest("GET", "/file", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	err := fileReply.ServeFile(resp, ghttpReq)
+	err := fileReply.ServeFile(resp, httpReq)
 	if err == nil {
 		t.Fatal("ServeFile() expected error, got nil")
 	}
@@ -182,8 +182,8 @@ func TestFileReply_ServeFile_NoPathNoReader(t *testing.T) {
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("expected HTTPError, got %T", err)
 	}
-	if httpErr.Status != http.StatusBadRequest {
-		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, http.StatusBadRequest)
+	if httpErr.Status != stdhttp.StatusBadRequest {
+		t.Errorf("HTTPError.Status = %d, want %d", httpErr.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -203,8 +203,8 @@ func TestStreamReply_Stream(t *testing.T) {
 		t.Fatalf("Stream() error = %v", err)
 	}
 
-	if rec.Code != http.StatusOK {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != stdhttp.StatusOK {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusOK)
 	}
 
 	if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
@@ -239,19 +239,19 @@ func TestStreamReply_Stream_DefaultContentType(t *testing.T) {
 func TestRedirectReply_Redirect(t *testing.T) {
 	redirectReply := RedirectReply{
 		URL:    "/new-location",
-		Status: http.StatusMovedPermanently,
+		Status: stdhttp.StatusMovedPermanently,
 	}
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/old-location", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	redirectReply.Redirect(resp, ghttpReq)
+	redirectReply.Redirect(resp, httpReq)
 
-	if rec.Code != http.StatusMovedPermanently {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusMovedPermanently)
+	if rec.Code != stdhttp.StatusMovedPermanently {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusMovedPermanently)
 	}
 
 	if loc := rec.Header().Get("Location"); loc != "/new-location" {
@@ -268,12 +268,12 @@ func TestRedirectReply_Redirect_DefaultStatus(t *testing.T) {
 	req := httptest.NewRequest("GET", "/old-location", nil)
 
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	redirectReply.Redirect(resp, ghttpReq)
+	redirectReply.Redirect(resp, httpReq)
 
-	if rec.Code != http.StatusFound {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusFound)
+	if rec.Code != stdhttp.StatusFound {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusFound)
 	}
 }
 
@@ -285,8 +285,8 @@ func TestNoContentReply_WriteNoContent(t *testing.T) {
 
 	noContentReply.WriteNoContent(resp)
 
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusNoContent)
+	if rec.Code != stdhttp.StatusNoContent {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusNoContent)
 	}
 
 	if rec.Body.Len() != 0 {

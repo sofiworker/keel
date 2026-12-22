@@ -1,4 +1,4 @@
-package ghttpotel
+package httpotel
 
 // config 是 Tracing/Metrics 共用的配置。
 // config is shared by Tracing and Metrics.

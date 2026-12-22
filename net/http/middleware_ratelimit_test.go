@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
@@ -80,19 +80,19 @@ func TestRateLimit_CustomKey(t *testing.T) {
 
 func TestRateLimit_RejectHandler(t *testing.T) {
 	h := RateLimit(0, 1, WithRateLimitRejectHandler(func(_ context.Context, _ *Request, resp *Response) error {
-		resp.WriteHeader(http.StatusTeapot)
+		resp.WriteHeader(stdhttp.StatusTeapot)
 		_, err := resp.Write([]byte("limited"))
 		return err
 	}))(rlOK)
 	first := httptest.NewRecorder()
-	if err := h(context.Background(), &Request{Raw: httptest.NewRequest(http.MethodGet, "/", nil)}, &Response{Writer: first}); err != nil {
+	if err := h(context.Background(), &Request{Raw: httptest.NewRequest(stdhttp.MethodGet, "/", nil)}, &Response{Writer: first}); err != nil {
 		t.Fatalf("first request error: %v", err)
 	}
 	second := httptest.NewRecorder()
-	if err := h(context.Background(), &Request{Raw: httptest.NewRequest(http.MethodGet, "/", nil)}, &Response{Writer: second}); err != nil {
+	if err := h(context.Background(), &Request{Raw: httptest.NewRequest(stdhttp.MethodGet, "/", nil)}, &Response{Writer: second}); err != nil {
 		t.Fatalf("rejected request error: %v", err)
 	}
-	if second.Code != http.StatusTeapot || second.Body.String() != "limited" || second.Header().Get("Retry-After") == "" {
+	if second.Code != stdhttp.StatusTeapot || second.Body.String() != "limited" || second.Header().Get("Retry-After") == "" {
 		t.Fatalf("response = %d %q Retry-After=%q", second.Code, second.Body.String(), second.Header().Get("Retry-After"))
 	}
 }

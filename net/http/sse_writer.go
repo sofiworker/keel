@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,25 +14,26 @@ import (
 
 // ErrSSENotSupported 表示底层 ResponseWriter 不支持 Flush，无法做 SSE。
 // ErrSSENotSupported means the underlying ResponseWriter cannot Flush, so SSE is impossible.
-var ErrSSENotSupported = errors.New("ghttp: SSE not supported: response writer cannot flush")
+var ErrSSENotSupported = errors.New("http: SSE not supported: response writer cannot flush")
 
 // SSEWriter 向客户端写 text/event-stream；方法并发安全。
 // SSEWriter writes text/event-stream to the client; its methods are concurrency-safe.
 type SSEWriter struct {
-	mu   sync.Mutex
-	resp *Response
-	buf  []byte
+	mu           sync.Mutex
+	resp         *Response
+	buf          []byte
+	writeTimeout time.Duration
 }
 
 // ssewCanFlush 沿 Unwrap 链探测是否存在 Flush 能力（不产生写入）。
 // ssewCanFlush probes the Unwrap chain for flush support without writing anything.
-func ssewCanFlush(w http.ResponseWriter) bool {
+func ssewCanFlush(w stdhttp.ResponseWriter) bool {
 	for w != nil {
 		switch w.(type) {
-		case interface{ FlushError() error }, http.Flusher:
+		case interface{ FlushError() error }, stdhttp.Flusher:
 			return true
 		}
-		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		u, ok := w.(interface{ Unwrap() stdhttp.ResponseWriter })
 		if !ok {
 			return false
 		}
@@ -43,9 +44,11 @@ func ssewCanFlush(w http.ResponseWriter) bool {
 
 // NewSSEWriter 设置 SSE 响应头、写 200 并 Flush。底层不支持 Flush 时返回 ErrSSENotSupported，
 // 此时尚未写出任何内容，调用方仍可返回普通错误。
+// 如果底层服务器配置了写超时，每次写入单独计时，事件间的等待不计入。
 // NewSSEWriter sets the SSE headers, writes 200 and flushes. If the underlying writer cannot
 // flush it returns ErrSSENotSupported before writing anything, so the caller can still
-// return a normal error.
+// return a normal error. When the underlying server sets a write timeout, it
+// applies to each write and flush, excluding idle time between events.
 func NewSSEWriter(resp *Response) (*SSEWriter, error) {
 	if resp == nil || resp.Writer == nil || !ssewCanFlush(resp.Writer) {
 		return nil, ErrSSENotSupported
@@ -54,14 +57,19 @@ func NewSSEWriter(resp *Response) (*SSEWriter, error) {
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
-	resp.WriteHeader(http.StatusOK)
-	if err := resp.FlushError(); err != nil {
-		if errors.Is(err, http.ErrNotSupported) {
+	w := &SSEWriter{resp: resp}
+	if resp.lifecycle != nil {
+		if srv, ok := resp.lifecycle.request.Context().Value(stdhttp.ServerContextKey).(*stdhttp.Server); ok {
+			w.writeTimeout = srv.WriteTimeout
+		}
+	}
+	if err := w.flushLocked(); err != nil {
+		if errors.Is(err, stdhttp.ErrNotSupported) {
 			return nil, ErrSSENotSupported
 		}
 		return nil, err
 	}
-	return &SSEWriter{resp: resp}, nil
+	return w, nil
 }
 
 // ssewSplit 按 \r\n、\r、\n 拆行。
@@ -75,12 +83,29 @@ func ssewSplit(s string) []string {
 // flushLocked 写出缓冲并 Flush；调用方持锁。
 // flushLocked writes the buffer and flushes; the caller holds the lock.
 func (w *SSEWriter) flushLocked() error {
-	_, err := w.resp.Write(w.buf)
-	w.buf = w.buf[:0]
-	if err != nil {
+	if w.writeTimeout > 0 {
+		err := stdhttp.NewResponseController(w.resp).SetWriteDeadline(time.Now().Add(w.writeTimeout))
+		if errors.Is(err, stdhttp.ErrNotSupported) {
+			w.writeTimeout = 0
+		} else if err != nil {
+			return err
+		}
+	}
+	if len(w.buf) != 0 {
+		_, err := w.resp.Write(w.buf)
+		w.buf = w.buf[:0]
+		if err != nil {
+			return err
+		}
+	}
+	if err := w.resp.FlushError(); err != nil {
 		return err
 	}
-	return w.resp.FlushError()
+	if w.writeTimeout > 0 {
+		// An expired HTTP/2 stream deadline cannot be revived by the next event.
+		return stdhttp.NewResponseController(w.resp).SetWriteDeadline(time.Time{})
+	}
+	return nil
 }
 
 // Send 写出一个事件：Name/ID 去除换行；多行 Data 拆成多条 data 行；Retry>0 时写毫秒；

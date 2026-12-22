@@ -1,8 +1,9 @@
-package ghttp
+package http
 
 import (
 	"errors"
-	"net/http"
+	"fmt"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -55,16 +56,16 @@ func TestPredefinedErrors(t *testing.T) {
 		err    HTTPError
 		status int
 	}{
-		{"ErrBadRequest", ErrBadRequest, http.StatusBadRequest},
-		{"ErrUnauthorized", ErrUnauthorized, http.StatusUnauthorized},
-		{"ErrForbidden", ErrForbidden, http.StatusForbidden},
-		{"ErrNotFound", ErrNotFound, http.StatusNotFound},
-		{"ErrMethodNotAllowed", ErrMethodNotAllowed, http.StatusMethodNotAllowed},
-		{"ErrRequestTimeout", ErrRequestTimeout, http.StatusRequestTimeout},
-		{"ErrRequestEntityTooLarge", ErrRequestEntityTooLarge, http.StatusRequestEntityTooLarge},
-		{"ErrUnsupportedMediaType", ErrUnsupportedMediaType, http.StatusUnsupportedMediaType},
-		{"ErrInternalServerError", ErrInternalServerError, http.StatusInternalServerError},
-		{"ErrServiceUnavailable", ErrServiceUnavailable, http.StatusServiceUnavailable},
+		{"ErrBadRequest", ErrBadRequest, stdhttp.StatusBadRequest},
+		{"ErrUnauthorized", ErrUnauthorized, stdhttp.StatusUnauthorized},
+		{"ErrForbidden", ErrForbidden, stdhttp.StatusForbidden},
+		{"ErrNotFound", ErrNotFound, stdhttp.StatusNotFound},
+		{"ErrMethodNotAllowed", ErrMethodNotAllowed, stdhttp.StatusMethodNotAllowed},
+		{"ErrRequestTimeout", ErrRequestTimeout, stdhttp.StatusRequestTimeout},
+		{"ErrRequestEntityTooLarge", ErrRequestEntityTooLarge, stdhttp.StatusRequestEntityTooLarge},
+		{"ErrUnsupportedMediaType", ErrUnsupportedMediaType, stdhttp.StatusUnsupportedMediaType},
+		{"ErrInternalServerError", ErrInternalServerError, stdhttp.StatusInternalServerError},
+		{"ErrServiceUnavailable", ErrServiceUnavailable, stdhttp.StatusServiceUnavailable},
 	}
 
 	for _, tt := range tests {
@@ -81,8 +82,8 @@ func TestPredefinedErrors(t *testing.T) {
 
 func TestBadRequest(t *testing.T) {
 	err := BadRequest("invalid input")
-	if err.Status != http.StatusBadRequest {
-		t.Errorf("BadRequest().Status = %d, want %d", err.Status, http.StatusBadRequest)
+	if err.Status != stdhttp.StatusBadRequest {
+		t.Errorf("BadRequest().Status = %d, want %d", err.Status, stdhttp.StatusBadRequest)
 	}
 	if err.Message != "invalid input" {
 		t.Errorf("BadRequest().Message = %q, want %q", err.Message, "invalid input")
@@ -91,8 +92,8 @@ func TestBadRequest(t *testing.T) {
 
 func TestUnauthorized(t *testing.T) {
 	err := Unauthorized("missing token")
-	if err.Status != http.StatusUnauthorized {
-		t.Errorf("Unauthorized().Status = %d, want %d", err.Status, http.StatusUnauthorized)
+	if err.Status != stdhttp.StatusUnauthorized {
+		t.Errorf("Unauthorized().Status = %d, want %d", err.Status, stdhttp.StatusUnauthorized)
 	}
 	if err.Message != "missing token" {
 		t.Errorf("Unauthorized().Message = %q, want %q", err.Message, "missing token")
@@ -101,8 +102,8 @@ func TestUnauthorized(t *testing.T) {
 
 func TestForbidden(t *testing.T) {
 	err := Forbidden("access denied")
-	if err.Status != http.StatusForbidden {
-		t.Errorf("Forbidden().Status = %d, want %d", err.Status, http.StatusForbidden)
+	if err.Status != stdhttp.StatusForbidden {
+		t.Errorf("Forbidden().Status = %d, want %d", err.Status, stdhttp.StatusForbidden)
 	}
 	if err.Message != "access denied" {
 		t.Errorf("Forbidden().Message = %q, want %q", err.Message, "access denied")
@@ -111,8 +112,8 @@ func TestForbidden(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	err := NotFound("user not found")
-	if err.Status != http.StatusNotFound {
-		t.Errorf("NotFound().Status = %d, want %d", err.Status, http.StatusNotFound)
+	if err.Status != stdhttp.StatusNotFound {
+		t.Errorf("NotFound().Status = %d, want %d", err.Status, stdhttp.StatusNotFound)
 	}
 	if err.Message != "user not found" {
 		t.Errorf("NotFound().Message = %q, want %q", err.Message, "user not found")
@@ -121,8 +122,8 @@ func TestNotFound(t *testing.T) {
 
 func TestInternalServerError(t *testing.T) {
 	err := InternalServerError("database error")
-	if err.Status != http.StatusInternalServerError {
-		t.Errorf("InternalServerError().Status = %d, want %d", err.Status, http.StatusInternalServerError)
+	if err.Status != stdhttp.StatusInternalServerError {
+		t.Errorf("InternalServerError().Status = %d, want %d", err.Status, stdhttp.StatusInternalServerError)
 	}
 	if err.Message != "database error" {
 		t.Errorf("InternalServerError().Message = %q, want %q", err.Message, "database error")
@@ -133,7 +134,7 @@ func TestHTTPError_IsComparable(t *testing.T) {
 	// 测试预定义错误可以被比较
 	// Test that predefined errors can be compared
 	err := ErrBadRequest
-	if err.Status != http.StatusBadRequest {
+	if err.Status != stdhttp.StatusBadRequest {
 		t.Errorf("ErrBadRequest comparison failed")
 	}
 
@@ -158,11 +159,29 @@ func TestHTTPError_ResponseWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusBadRequest)
+	if rec.Code != stdhttp.StatusBadRequest {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusBadRequest)
 	}
 
 	if rec.Body.String() != "invalid parameter" {
 		t.Errorf("Response body = %q, want %q", rec.Body.String(), "invalid parameter")
+	}
+}
+
+func TestHTTPErrorPointerPreservesChainOrder(t *testing.T) {
+	gone := NotFound("gone")
+	gone.Cause = ErrBadRequest
+	for _, err := range []error{gone, &gone, fmt.Errorf("lookup: %w", &gone), errors.Join(&gone, ErrForbidden)} {
+		got, ok := FromGerr(err)
+		if !ok || got.Status != stdhttp.StatusNotFound || got.Message != "gone" || StatusFromError(validationError(err)) != stdhttp.StatusNotFound {
+			t.Errorf("error %v mapped to %+v (ok=%v)", err, got, ok)
+		}
+	}
+	if status := StatusFromError(errors.Join(ErrForbidden, &gone)); status != stdhttp.StatusForbidden {
+		t.Fatalf("first error lost, status = %d", status)
+	}
+	var target *HTTPError
+	if !errors.As(&gone, &target) || target != &gone {
+		t.Fatal("pointer extraction must preserve identity")
 	}
 }

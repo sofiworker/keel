@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"bytes"
 	"compress/gzip"
 	"context"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -218,7 +218,7 @@ func TestGzipFlushStreaming(t *testing.T) {
 	h := func(_ context.Context, _ *Request, resp *Response) error {
 		resp.Header().Set("Content-Type", "text/event-stream")
 		_, _ = resp.Write([]byte("data: 1\n\n"))
-		if err := http.NewResponseController(resp).Flush(); err != nil {
+		if err := stdhttp.NewResponseController(resp).Flush(); err != nil {
 			t.Errorf("flush: %v", err)
 		}
 		flushedLen = rec.Body.Len()

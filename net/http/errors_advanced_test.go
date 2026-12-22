@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -12,7 +12,7 @@ import (
 // TestHTTPError_ToErrorResponse tests HTTPError conversion to ErrorResponse.
 func TestHTTPError_ToErrorResponse(t *testing.T) {
 	err := HTTPError{
-		Status:  http.StatusBadRequest,
+		Status:  stdhttp.StatusBadRequest,
 		Message: "invalid input",
 	}
 
@@ -21,8 +21,8 @@ func TestHTTPError_ToErrorResponse(t *testing.T) {
 	if resp.Error != "invalid input" {
 		t.Errorf("ErrorResponse.Error = %q, want %q", resp.Error, "invalid input")
 	}
-	if resp.Status != http.StatusBadRequest {
-		t.Errorf("ErrorResponse.Status = %d, want %d", resp.Status, http.StatusBadRequest)
+	if resp.Status != stdhttp.StatusBadRequest {
+		t.Errorf("ErrorResponse.Status = %d, want %d", resp.Status, stdhttp.StatusBadRequest)
 	}
 }
 
@@ -30,7 +30,7 @@ func TestHTTPError_ToErrorResponse(t *testing.T) {
 // TestWriteErrorJSON tests writing error as JSON to response.
 func TestWriteErrorJSON(t *testing.T) {
 	err := HTTPError{
-		Status:  http.StatusNotFound,
+		Status:  stdhttp.StatusNotFound,
 		Message: "user not found",
 	}
 
@@ -41,8 +41,8 @@ func TestWriteErrorJSON(t *testing.T) {
 		t.Fatalf("WriteErrorJSON() error = %v", writeErr)
 	}
 
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusNotFound)
+	if rec.Code != stdhttp.StatusNotFound {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusNotFound)
 	}
 
 	var errorResp ErrorResponse
@@ -53,8 +53,8 @@ func TestWriteErrorJSON(t *testing.T) {
 	if errorResp.Error != "user not found" {
 		t.Errorf("ErrorResponse.Error = %q, want %q", errorResp.Error, "user not found")
 	}
-	if errorResp.Status != http.StatusNotFound {
-		t.Errorf("ErrorResponse.Status = %d, want %d", errorResp.Status, http.StatusNotFound)
+	if errorResp.Status != stdhttp.StatusNotFound {
+		t.Errorf("ErrorResponse.Status = %d, want %d", errorResp.Status, stdhttp.StatusNotFound)
 	}
 }
 
@@ -63,7 +63,7 @@ func TestWriteErrorJSON(t *testing.T) {
 func TestHTTPError_ErrorChaining(t *testing.T) {
 	baseErr := errors.New("database connection failed")
 	wrappedErr := HTTPError{
-		Status:  http.StatusInternalServerError,
+		Status:  stdhttp.StatusInternalServerError,
 		Message: "internal error",
 		Cause:   baseErr,
 	}
@@ -89,7 +89,7 @@ func TestHTTPError_MultiLevelChaining(t *testing.T) {
 	baseErr := errors.New("connection refused")
 	dbErr := errors.New("database error: " + baseErr.Error())
 	httpErr := HTTPError{
-		Status:  http.StatusServiceUnavailable,
+		Status:  stdhttp.StatusServiceUnavailable,
 		Message: "service unavailable",
 		Cause:   dbErr,
 	}
@@ -110,12 +110,12 @@ func TestDefaultErrorHandler_WithHTTPError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	defaultErrorHandler(req.Context(), ghttpReq, resp, err)
+	defaultErrorHandler(req.Context(), httpReq, resp, err)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusBadRequest)
+	if rec.Code != stdhttp.StatusBadRequest {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusBadRequest)
 	}
 
 	if want := `{"error":"invalid parameter","status":400}`; rec.Body.String() != want {
@@ -131,12 +131,12 @@ func TestDefaultErrorHandler_WithGenericError(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp := &Response{Writer: rec}
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	defaultErrorHandler(req.Context(), ghttpReq, resp, err)
+	defaultErrorHandler(req.Context(), httpReq, resp, err)
 
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("Response status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	if rec.Code != stdhttp.StatusInternalServerError {
+		t.Errorf("Response status = %d, want %d", rec.Code, stdhttp.StatusInternalServerError)
 	}
 
 	// 内部错误文本不得泄露给客户端
@@ -156,15 +156,15 @@ func TestDefaultErrorHandler_AlreadyWritten(t *testing.T) {
 
 	// 先写入响应
 	// Write response first
-	rec.WriteHeader(http.StatusOK)
+	rec.WriteHeader(stdhttp.StatusOK)
 	if _, err := rec.Write([]byte("already written")); err != nil {
 		t.Fatal(err)
 	}
 
-	resp := &Response{Writer: rec, written: true, statusCode: http.StatusOK}
-	ghttpReq := &Request{Raw: req}
+	resp := &Response{Writer: rec, written: true, statusCode: stdhttp.StatusOK}
+	httpReq := &Request{Raw: req}
 
-	defaultErrorHandler(req.Context(), ghttpReq, resp, err)
+	defaultErrorHandler(req.Context(), httpReq, resp, err)
 
 	// 响应已写入，内容不应改变
 	// Response already written, content should not change

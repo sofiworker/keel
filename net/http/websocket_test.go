@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -28,7 +28,7 @@ func TestWSHandlerAndMiddleware(t *testing.T) {
 			t.Fatal("path parameter was not passed to handler")
 		}
 		// The selected library owns rejection of invalid upgrade requests.
-		resp.WriteHeader(http.StatusBadRequest)
+		resp.WriteHeader(stdhttp.StatusBadRequest)
 		_, err := io.WriteString(resp, "library handshake error")
 		return err
 	}, WithMiddleware(middleware("route")))); err != nil {
@@ -36,8 +36,8 @@ func TestWSHandlerAndMiddleware(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/chat/lobby", nil))
-	if rec.Code != http.StatusBadRequest || rec.Body.String() != "library handshake error" {
+	s.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, "/chat/lobby", nil))
+	if rec.Code != stdhttp.StatusBadRequest || rec.Body.String() != "library handshake error" {
 		t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
 	}
 	if got := strings.Join(order, ","); got != "server,group,route,handler" {
@@ -45,8 +45,8 @@ func TestWSHandlerAndMiddleware(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/chat/lobby", nil))
-	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD, OPTIONS" {
+	s.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodPost, "/chat/lobby", nil))
+	if rec.Code != stdhttp.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD, OPTIONS" {
 		t.Fatalf("method rejection = %d, Allow = %q", rec.Code, rec.Header().Get("Allow"))
 	}
 }
@@ -112,8 +112,8 @@ func TestWSBodyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ws", strings.NewReader("oversized")))
-	if rec.Code != http.StatusRequestEntityTooLarge {
+	s.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, "/ws", strings.NewReader("oversized")))
+	if rec.Code != stdhttp.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", rec.Code)
 	}
 }

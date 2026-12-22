@@ -21,16 +21,16 @@ import (
 //	var users []User
 //	rows, err := db.Queryx("SELECT * FROM users")
 //	if err == nil {
-//	    err = gsql.Scan(rows, &users)
+//	    err = sql.Scan(rows, &users)
 //	}
 func Scan(rows *sqlx.Rows, dest interface{}) error {
 	if rows == nil {
-		return errors.New("gsql: rows is nil")
+		return errors.New("sql: rows is nil")
 	}
 	defer rows.Close()
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() {
-		return errors.New("gsql: destination must be a non-nil pointer")
+		return errors.New("sql: destination must be a non-nil pointer")
 	}
 	slice, isSlice := isSlice(v)
 
@@ -68,7 +68,7 @@ func scanRow(rows *sqlx.Rows, v reflect.Value) error {
 
 func mapToStruct(rowMap map[string]interface{}, v reflect.Value) error {
 	if v.Kind() != reflect.Struct {
-		return errors.New("gsql: destination must be a struct")
+		return errors.New("sql: destination must be a struct")
 	}
 	t := v.Type()
 	for i := 0; i < v.NumField(); i++ {

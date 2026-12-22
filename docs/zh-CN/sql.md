@@ -47,3 +47,18 @@ err := db.Tx(func(tx *Tx) error {
 ```
 
 只有顶层事务可以提交或回滚数据库事务；嵌套事务只向上传播错误。
+
+### 结构体标签与 SQL 文件
+
+迁移元数据使用标准的 `db` 结构体标签。第一个值是列名，后面可以追加迁移约束：
+
+```go
+type User struct {
+    ID   int    `db:"id,pk,auto_increment"`
+    Name string `db:"name,size:128,not_null,index"`
+}
+```
+
+扫描和查询构建器也使用同一个 `db` 标签。SQL 迁移文件使用
+`-- +db Up` 和 `-- +db Down` 分段标记。嵌套事务保存点采用
+`db_sp_<level>` 命名，默认迁移记录表为 `db_migration`。

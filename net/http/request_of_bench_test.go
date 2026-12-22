@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -257,8 +257,8 @@ func BenchmarkQueryValues(b *testing.B) {
 // BenchmarkHeaderValue 测试 HeaderValue() 的性能
 // BenchmarkHeaderValue benchmarks HeaderValue() performance
 func BenchmarkHeaderValue(b *testing.B) {
-	rawReq := &http.Request{
-		Header: http.Header{
+	rawReq := &stdhttp.Request{
+		Header: stdhttp.Header{
 			"Authorization": []string{"Bearer token123"},
 			"Content-Type":  []string{"application/json"},
 			"X-Request-ID":  []string{"req-456"},

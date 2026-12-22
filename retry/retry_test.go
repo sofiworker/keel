@@ -1,4 +1,4 @@
-package gretry
+package retry
 
 import (
 	"context"

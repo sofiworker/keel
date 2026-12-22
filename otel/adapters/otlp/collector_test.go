@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
 	metricpb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -84,21 +84,21 @@ func (c *capturedExports) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func recordSignals(t *testing.T, p *oteladapter.Provider) {
 	t.Helper()
 	ctx := context.Background()
-	_, span := p.Start(ctx, "checkout", gotel.WithSpanKind(gotel.SpanKindServer), gotel.WithSpanAttributes(gotel.KV("route", "/orders")))
-	span.AddEvent("paid", gotel.KV("amount", 10))
+	_, span := p.Start(ctx, "checkout", keelotel.WithSpanKind(keelotel.SpanKindServer), keelotel.WithSpanAttributes(keelotel.KV("route", "/orders")))
+	span.AddEvent("paid", keelotel.KV("amount", 10))
 	span.End()
-	counter, err := p.Counter("requests", gotel.WithAttributeKeys("method", "route"))
+	counter, err := p.Counter("requests", keelotel.WithAttributeKeys("method", "route"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	counter.Add(ctx, 2, gotel.KV("method", "GET"))
+	counter.Add(ctx, 2, keelotel.KV("method", "GET"))
 	active, err := p.UpDownCounter("active")
 	if err != nil {
 		t.Fatal(err)
 	}
 	active.Add(ctx, 1)
 	active.Add(ctx, -1)
-	histogram, err := p.Histogram("duration", gotel.WithUnit("s"), gotel.WithHistogramBoundaries(0.1, 1))
+	histogram, err := p.Histogram("duration", keelotel.WithUnit("s"), keelotel.WithHistogramBoundaries(0.1, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func checkExports(t *testing.T, c *capturedExports, traces, metrics bool) {
 }
 
 func providerSettings() Option {
-	return WithProviderOptions(oteladapter.WithServiceName("orders"), oteladapter.WithServiceVersion("1.2.3"), oteladapter.WithResourceAttributes(gotel.KV("deployment.environment.name", "test")))
+	return WithProviderOptions(oteladapter.WithServiceName("orders"), oteladapter.WithServiceVersion("1.2.3"), oteladapter.WithResourceAttributes(keelotel.KV("deployment.environment.name", "test")))
 }
 
 func TestHTTPExport(t *testing.T) {

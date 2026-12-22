@@ -12,12 +12,12 @@
 
 | 相对路径 | 用途 |
 | --- | --- |
-| [`net`](../../net/) | TCP reactor、协议识别和兼容标准库的监听器，包名为 `gnet` |
+| [`net`](../../net/) | TCP reactor、协议识别和兼容标准库的监听器，包名为 `net` |
 | [`net/poller`](poller.md) | 就绪与完成引擎、环形缓冲和时间轮 |
-| [`net/http`](http.md) | HTTP 服务端、路由和中间件，包名为 `ghttp` |
+| [`net/http`](http.md) | HTTP 服务端、路由和中间件，包名为 `http` |
 | [`net/http/client`](http-client.md) | HTTP 请求、重试和流式响应 |
 | [`net/http/wire`](http-wire.md) | 两端共用的解码、媒体类型、SSE 和状态码 |
-| [`net/http/adapters/gotel`](http-telemetry.md) | HTTP 追踪和指标中间件 |
+| [`net/http/adapters/otel`](http-telemetry.md) | HTTP 追踪和指标中间件 |
 | [`net/resolver`](dns.md) | DNS 解析器和 resolv.conf 配置解析 |
 | [`net/stream/actor`](../../net/stream/actor/) | 每条连接由一个 Worker 持有，通过邮箱串行处理消息 |
 | [`net/stream/codec`](../../net/stream/codec/) | 长度字段、分隔符、按行、定长和 HTTP 分帧器 |
@@ -130,7 +130,7 @@ Reader 不关闭输入；Writer 的 `Close` 会刷新缓冲并关闭底层 `io.C
 `FilterCopy` 也会关闭支持 `io.Closer` 的输出。并发写入需要调用方同步。
 后续增加格式时，其编解码实现和格式分派也放在该包内，上层共用读写和报文接口。
 
-**迁移说明（破坏性变更）：** 原 `gnet/pcapng` 包已移除。将导入路径改为
+**迁移说明（破坏性变更）：** 原 `net/pcapng` 包已移除。将导入路径改为
 `github.com/sofiworker/keel/net/capture/pcap`，`NewReader` 现在返回 `(*Reader, error)`；创建 pcapng Writer 时增加
 `WithFormat(FormatPCAPNG)`，将 `WritePacket(id, data, ts, opts...)` 改为
 `WritePacket(&pcap.Packet{InterfaceID: id, Data: data, Timestamp: ts, Options: opts})`。
@@ -147,31 +147,31 @@ package main
 import (
     "time"
 
-    gnet "github.com/sofiworker/keel/net"
+    net "github.com/sofiworker/keel/net"
 )
 
 type echo struct{}
 
-func (echo) OnBoot(_ *gnet.Server) error { return nil }
-func (echo) OnOpen(c gnet.Conn) ([]byte, gnet.Action) {
-    return nil, gnet.ActionNone
+func (echo) OnBoot(_ *net.Server) error { return nil }
+func (echo) OnOpen(c net.Conn) ([]byte, net.Action) {
+    return nil, net.ActionNone
 }
-func (echo) OnTraffic(c gnet.Conn) gnet.Action {
+func (echo) OnTraffic(c net.Conn) net.Action {
     buf := make([]byte, 4096)
     n, err := c.Read(buf)
     if err != nil {
-        return gnet.ActionClose
+        return net.ActionClose
     }
     if _, err := c.Write(buf[:n]); err != nil {
-        return gnet.ActionClose
+        return net.ActionClose
     }
-    return gnet.ActionNone
+    return net.ActionNone
 }
-func (echo) OnClose(gnet.Conn, error)                       {}
-func (echo) OnTick() (time.Duration, gnet.Action)           { return time.Second, gnet.ActionNone }
+func (echo) OnClose(net.Conn, error)                       {}
+func (echo) OnTick() (time.Duration, net.Action)           { return time.Second, net.ActionNone }
 
 func main() {
-    s := gnet.New(echo{})
+    s := net.New(echo{})
     _ = s.Serve(":9000")
 }
 ```
@@ -182,22 +182,22 @@ func main() {
 
 ```go
 // 指定就绪引擎，Windows reactor 通过 Wake 分派回调。
-s := gnet.New(h, gnet.WithEngine(eng))
+s := net.New(h, net.WithEngine(eng))
 
 // 使用内置 epoll 或 kqueue 的服务器可选择忙轮询。
-busy := gnet.New(h, gnet.WithPollInterval(0))
+busy := net.New(h, net.WithPollInterval(0))
 ```
 
 
 ## 通过 Listen 提供 HTTP 服务
 
-`gnet.Listen` 返回标准库的 `net.Listener`，可以交给 `http.Server.Serve` 或 Keel 的
-`ghttp.Server.ServeContext`。需要指定事件引擎时，将 `gnet.WithEngine(engine)` 传给 `gnet.Listen`。
+`net.Listen` 返回标准库的 `net.Listener`，可以交给 `http.Server.Serve` 或 Keel 的
+`http.Server.ServeContext`。需要指定事件引擎时，将 `net.WithEngine(engine)` 传给 `net.Listen`。
 [HTTP 往返测试](../../net/http_test.go)演示了如何在本机回环上组合 `net/poller`、Keel 服务端与客户端。
 
 ```go
 // 通过平台 reactor 提供标准库兼容的 net.Listener。
-ln, err := gnet.Listen(":8080")
+ln, err := net.Listen(":8080")
 if err != nil {
     log.Fatal(err)
 }
@@ -208,7 +208,7 @@ _ = httpSrv.Serve(ln) // net/http 直接消费
 
 ## 基准
 
-`go test -bench 'Echo' ./net/` 对比 gnet reactor 与标准库 net 的回显往返。
+`go test -bench 'Echo' ./net/` 对比 net reactor 与标准库 net 的回显往返。
 注意：虚拟化环境下内核线程唤醒可达数十 µs，会放大阻塞引擎的往返延迟
 （引擎自身唤醒路径约 2.5µs，见 `WithPollInterval(0)` 模式）；真实硬件上
 为 µs 级。吞吐型场景建议用多连接并发基准。

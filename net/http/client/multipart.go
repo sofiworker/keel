@@ -74,7 +74,7 @@ func (r *Request) SetFileReader(field, filename string, rc io.Reader) *Request {
 // SetMultipartField appends one multipart part (call it repeatedly for several parts).
 func (r *Request) SetMultipartField(f MultipartField) *Request {
 	if strings.TrimSpace(f.Field) == "" {
-		r.record(fmt.Errorf("ghttp/client: multipart field name is empty"))
+		r.record(fmt.Errorf("http/client: multipart field name is empty"))
 		return r
 	}
 	r.multipartFields = append(r.multipartFields, f)
@@ -111,14 +111,14 @@ func (r *Request) encodeMultipart() (io.Reader, string, error) {
 	mw := multipart.NewWriter(buf)
 	if r.multipartBoundary != "" {
 		if err := mw.SetBoundary(r.multipartBoundary); err != nil {
-			return nil, "", fmt.Errorf("ghttp/client: invalid multipart boundary: %w", err)
+			return nil, "", fmt.Errorf("http/client: invalid multipart boundary: %w", err)
 		}
 	}
 
 	for key, values := range r.formData {
 		for _, value := range values {
 			if err := mw.WriteField(key, value); err != nil {
-				return nil, "", fmt.Errorf("ghttp/client: write multipart field %q: %w", key, err)
+				return nil, "", fmt.Errorf("http/client: write multipart field %q: %w", key, err)
 			}
 		}
 	}
@@ -129,7 +129,7 @@ func (r *Request) encodeMultipart() (io.Reader, string, error) {
 		}
 	}
 	if err := mw.Close(); err != nil {
-		return nil, "", fmt.Errorf("ghttp/client: close multipart writer: %w", err)
+		return nil, "", fmt.Errorf("http/client: close multipart writer: %w", err)
 	}
 	return buf, mw.FormDataContentType(), nil
 }
@@ -141,7 +141,7 @@ func writeMultipartPart(mw *multipart.Writer, f MultipartField) error {
 	if f.Path != "" {
 		file, err := os.Open(f.Path)
 		if err != nil {
-			return fmt.Errorf("ghttp/client: open multipart file %q: %w", f.Path, err)
+			return fmt.Errorf("http/client: open multipart file %q: %w", f.Path, err)
 		}
 		defer func() { _ = file.Close() }()
 		name := f.FileName
@@ -153,7 +153,7 @@ func writeMultipartPart(mw *multipart.Writer, f MultipartField) error {
 			return err
 		}
 		if _, err := io.Copy(part, file); err != nil {
-			return fmt.Errorf("ghttp/client: copy multipart file %q: %w", f.Path, err)
+			return fmt.Errorf("http/client: copy multipart file %q: %w", f.Path, err)
 		}
 		return nil
 	}
@@ -164,7 +164,7 @@ func writeMultipartPart(mw *multipart.Writer, f MultipartField) error {
 	}
 	if f.Reader != nil {
 		if _, err := io.Copy(part, f.Reader); err != nil {
-			return fmt.Errorf("ghttp/client: copy multipart field %q: %w", f.Field, err)
+			return fmt.Errorf("http/client: copy multipart field %q: %w", f.Field, err)
 		}
 	}
 	return nil
@@ -198,7 +198,7 @@ func createMultipartPart(mw *multipart.Writer, field, filename, contentType stri
 	}
 	part, err := mw.CreatePart(header)
 	if err != nil {
-		return nil, fmt.Errorf("ghttp/client: create multipart part %q: %w", field, err)
+		return nil, fmt.Errorf("http/client: create multipart part %q: %w", field, err)
 	}
 	return part, nil
 }
@@ -267,7 +267,7 @@ func (r *Request) rewindMultipartReaders() error {
 			return ErrBodyNotReplayable
 		}
 		if _, err := s.Seek(0, io.SeekStart); err != nil {
-			return fmt.Errorf("ghttp/client: rewind multipart field %q: %w", f.Field, err)
+			return fmt.Errorf("http/client: rewind multipart field %q: %w", f.Field, err)
 		}
 	}
 	return nil

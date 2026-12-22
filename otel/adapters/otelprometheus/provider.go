@@ -15,7 +15,7 @@ import (
 	otelexport "go.opentelemetry.io/otel/exporters/prometheus"
 )
 
-var ErrInvalidConfig = errors.New("gotel/otelprometheus: invalid configuration")
+var ErrInvalidConfig = errors.New("otel/otelprometheus: invalid configuration")
 
 type Provider struct {
 	*oteladapter.Provider
@@ -43,7 +43,7 @@ func New(ctx context.Context, opts ...Option) (*Provider, error) {
 	exportOpts := append(c.exporterOptions, otelexport.WithRegisterer(exporterRegistry))
 	exporter, err := otelexport.New(exportOpts...)
 	if err != nil {
-		return nil, fmt.Errorf("gotel/otelprometheus: create exporter: %w", err)
+		return nil, fmt.Errorf("otel/otelprometheus: create exporter: %w", err)
 	}
 	providerOpts := append(c.providerOptions, oteladapter.WithMetricReader(exporter))
 	provider, err := oteladapter.NewProvider(ctx, providerOpts...)

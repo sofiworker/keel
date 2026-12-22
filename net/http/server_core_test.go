@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -72,7 +72,7 @@ func coreNewServer(t *testing.T, opts []ServerOption, routes ...Route) *Server {
 
 // coreDo 通过 httptest 发送请求；header 以键值对形式给出。
 // coreDo sends a request through httptest; header is given as key/value pairs.
-func coreDo(h http.Handler, method, target, body string, header ...string) *httptest.ResponseRecorder {
+func coreDo(h stdhttp.Handler, method, target, body string, header ...string) *httptest.ResponseRecorder {
 	var r io.Reader
 	if body != "" {
 		r = strings.NewReader(body)
@@ -152,10 +152,10 @@ func coreFreeAddr(t *testing.T) string {
 
 // coreClient 返回不复用连接的 HTTP 客户端。
 // coreClient returns an HTTP client that does not reuse connections.
-func coreClient() *http.Client {
-	return &http.Client{
+func coreClient() *stdhttp.Client {
+	return &stdhttp.Client{
 		Timeout:   coreWait,
-		Transport: &http.Transport{DisableKeepAlives: true},
+		Transport: &stdhttp.Transport{DisableKeepAlives: true},
 	}
 }
 
@@ -211,21 +211,21 @@ func TestCoreServerEscapeOptions(t *testing.T) {
 	if s.config.methodNotAllowed {
 		t.Fatal("WithMethodNotAllowed(false) did not disable 405 handling")
 	}
-	if rec := coreDo(s, http.MethodPost, "/x", ""); rec.Code != http.StatusNotFound {
+	if rec := coreDo(s, stdhttp.MethodPost, "/x", ""); rec.Code != stdhttp.StatusNotFound {
 		t.Fatalf("disabled method-not-allowed status = %d, want 404", rec.Code)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/x/../x", nil)
+	req := httptest.NewRequest(stdhttp.MethodGet, "/x/../x", nil)
 	rec := httptest.NewRecorder()
 	s.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound && rec.Code != http.StatusOK {
+	if rec.Code != stdhttp.StatusNotFound && rec.Code != stdhttp.StatusOK {
 		t.Fatalf("skip validation status = %d", rec.Code)
 	}
 }
 
 // TestCoreDefaultNotFoundResponse verifies unmatched routes use a compact plain response.
 func TestCoreDefaultNotFoundResponse(t *testing.T) {
-	rec := coreDo(NewServer(), http.MethodGet, "/missing", "")
-	if rec.Code != http.StatusNotFound || rec.Body.String() != "404 page not found" {
+	rec := coreDo(NewServer(), stdhttp.MethodGet, "/missing", "")
+	if rec.Code != stdhttp.StatusNotFound || rec.Body.String() != "404 page not found" {
 		t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
 	}
 	if got := rec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
@@ -236,16 +236,16 @@ func TestCoreDefaultNotFoundResponse(t *testing.T) {
 // TestCoreCustomNotFoundHandler verifies only routing misses use the dedicated handler.
 func TestCoreCustomNotFoundHandler(t *testing.T) {
 	s := coreNewServer(t, []ServerOption{WithNotFoundHandler(func(_ context.Context, _ *Request, resp *Response) error {
-		resp.WriteHeader(http.StatusNotFound)
+		resp.WriteHeader(stdhttp.StatusNotFound)
 		_, err := resp.Write([]byte("custom miss"))
 		return err
-	})}, Raw(http.MethodGet, "/x", func(context.Context, *Request, *Response) error {
+	})}, Raw(stdhttp.MethodGet, "/x", func(context.Context, *Request, *Response) error {
 		return ErrNotFound
 	}))
-	if rec := coreDo(s, http.MethodGet, "/missing", ""); rec.Code != http.StatusNotFound || rec.Body.String() != "custom miss" {
+	if rec := coreDo(s, stdhttp.MethodGet, "/missing", ""); rec.Code != stdhttp.StatusNotFound || rec.Body.String() != "custom miss" {
 		t.Fatalf("routing miss = %d %q", rec.Code, rec.Body.String())
 	}
-	if rec := coreDo(s, http.MethodGet, "/x", ""); rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+	if rec := coreDo(s, stdhttp.MethodGet, "/x", ""); rec.Code != stdhttp.StatusNotFound || rec.Header().Get("Content-Type") != "application/json; charset=utf-8" {
 		t.Fatalf("application 404 = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Type"))
 	}
 }
@@ -271,10 +271,10 @@ func TestCoreRegisterValidation(t *testing.T) {
 		{name: "method 含控制字符 / control char in method", route: Raw("GET\n", "/x", coreText("x")), wantSub: "invalid HTTP method"},
 		{name: "Route 字面量非法 method / literal route with bad method", route: Route{Method: "B@D", Path: "/x", compiledHandler: Handler(coreText("x"))}, wantSub: "invalid HTTP method"},
 		{name: "typed nil handler", route: Get[NoDataType, string]("/x", nil), wantSub: "handler cannot be nil"},
-		{name: "Raw nil handler", route: Raw(http.MethodGet, "/x", nil), wantSub: "handler cannot be nil"},
-		{name: "HandleAction nil handler", route: HandleAction[NoDataType](http.MethodPost, "/x", nil), wantSub: "handler cannot be nil"},
-		{name: "HandleProcedure nil handler", route: HandleProcedure(http.MethodPost, "/x", nil), wantSub: "handler cannot be nil"},
-		{name: "Route 字面量无 handler / literal route without handler", route: Route{Method: http.MethodGet, Path: "/x"}, wantSub: "nil handler"},
+		{name: "Raw nil handler", route: Raw(stdhttp.MethodGet, "/x", nil), wantSub: "handler cannot be nil"},
+		{name: "HandleAction nil handler", route: HandleAction[NoDataType](stdhttp.MethodPost, "/x", nil), wantSub: "handler cannot be nil"},
+		{name: "HandleProcedure nil handler", route: HandleProcedure(stdhttp.MethodPost, "/x", nil), wantSub: "handler cannot be nil"},
+		{name: "Route 字面量无 handler / literal route without handler", route: Route{Method: stdhttp.MethodGet, Path: "/x"}, wantSub: "nil handler"},
 		{name: "空路径 / empty path", route: Get("", noDataEndpoint), wantSub: "path cannot be empty"},
 		{name: "路径缺少前导斜杠 / path without leading slash", route: Get("users", noDataEndpoint), wantIs: ErrInvalidRoutePath},
 		{name: "非法模板 / invalid template", route: Get("/users/{id", noDataEndpoint), wantIs: ErrInvalidRoutePath},
@@ -304,23 +304,23 @@ func TestCoreRegisterValidation(t *testing.T) {
 		{name: "WithOutput 类型不匹配 / WithOutput type mismatch", route: Get("/x", noDataEndpoint, WithOutput(JSONOutput[int]())), wantSub: "does not match result type"},
 		{name: "WithInput(nil)", route: Post("/x", okEndpoint, WithInput[coreUser](nil)), wantSub: "nil Input"},
 		{name: "WithOutput(nil)", route: Get("/x", noDataEndpoint, WithOutput[string](nil)), wantSub: "nil Output"},
-		{name: "Raw + WithInput", route: Raw(http.MethodPost, "/x", coreText("x"), WithInput(JSONInput[coreUser]())), wantSub: "not applicable to Raw"},
-		{name: "Raw + WithOutput", route: Raw(http.MethodGet, "/x", coreText("x"), WithOutput(TextOutput())), wantSub: "not applicable to Raw"},
+		{name: "Raw + WithInput", route: Raw(stdhttp.MethodPost, "/x", coreText("x"), WithInput(JSONInput[coreUser]())), wantSub: "not applicable to Raw"},
+		{name: "Raw + WithOutput", route: Raw(stdhttp.MethodGet, "/x", coreText("x"), WithOutput(TextOutput())), wantSub: "not applicable to Raw"},
 		{
 			name:    "HandleAction + WithOutput",
-			route:   HandleAction(http.MethodPost, "/x", func(context.Context, RequestOf[coreUser]) error { return nil }, WithOutput(TextOutput())),
+			route:   HandleAction(stdhttp.MethodPost, "/x", func(context.Context, RequestOf[coreUser]) error { return nil }, WithOutput(TextOutput())),
 			wantSub: "not applicable to actions",
 		},
 		{
 			name:    "HandleAction WithInput 类型不匹配 / HandleAction input mismatch",
-			route:   HandleAction(http.MethodPost, "/x", func(context.Context, RequestOf[coreUser]) error { return nil }, WithInput(JSONInput[NoDataType]())),
+			route:   HandleAction(stdhttp.MethodPost, "/x", func(context.Context, RequestOf[coreUser]) error { return nil }, WithInput(JSONInput[NoDataType]())),
 			wantSub: "does not match body type",
 		},
 		{name: "非法 body 类型 / invalid body type", route: Post("/x", func(context.Context, RequestOf[int]) (string, error) { return "", nil }), wantSub: "invalid body type"},
 		{name: "非法响应类型 / invalid response type", route: Get("/x", func(context.Context, RequestOf[NoDataType]) (chan int, error) { return nil, nil }), wantSub: "invalid response type"},
 		{
 			name:    "HandleAction 非法 body 类型 / HandleAction invalid body type",
-			route:   HandleAction(http.MethodPost, "/x", func(context.Context, RequestOf[string]) error { return nil }),
+			route:   HandleAction(stdhttp.MethodPost, "/x", func(context.Context, RequestOf[string]) error { return nil }),
 			wantSub: "invalid body type",
 		},
 	}
@@ -350,8 +350,8 @@ func TestCoreRegisterValidation(t *testing.T) {
 func TestCoreRegisterBatchPrevalidation(t *testing.T) {
 	s := NewServer()
 	err := s.Register(
-		Raw(http.MethodGet, "/first", coreText("first")),
-		Raw(http.MethodGet, "/second", coreText("second"), WithMiddleware(nil)),
+		Raw(stdhttp.MethodGet, "/first", coreText("first")),
+		Raw(stdhttp.MethodGet, "/second", coreText("second"), WithMiddleware(nil)),
 	)
 	if err == nil {
 		t.Fatal("expected error for the invalid second route")
@@ -361,13 +361,13 @@ func TestCoreRegisterBatchPrevalidation(t *testing.T) {
 	}
 	// 第一条也未安装：可再次注册且不冲突
 	// The first route was not installed either: it can be registered again without conflict
-	if err := s.Register(Raw(http.MethodGet, "/first", coreText("first"))); err != nil {
+	if err := s.Register(Raw(stdhttp.MethodGet, "/first", coreText("first"))); err != nil {
 		t.Fatalf("re-register /first: %v", err)
 	}
-	if rec := coreDo(s, http.MethodGet, "/second", ""); rec.Code != http.StatusNotFound {
+	if rec := coreDo(s, stdhttp.MethodGet, "/second", ""); rec.Code != stdhttp.StatusNotFound {
 		t.Errorf("/second status = %d, want 404", rec.Code)
 	}
-	if rec := coreDo(s, http.MethodGet, "/first", ""); rec.Code != http.StatusOK || rec.Body.String() != "first" {
+	if rec := coreDo(s, stdhttp.MethodGet, "/first", ""); rec.Code != stdhttp.StatusOK || rec.Body.String() != "first" {
 		t.Errorf("/first = %d %q", rec.Code, rec.Body.String())
 	}
 }
@@ -385,25 +385,25 @@ func TestCoreRegisterConflict(t *testing.T) {
 	}{
 		{
 			name:   "重复注册 / duplicate",
-			first:  []Route{Raw(http.MethodGet, "/dup", coreText("a"))},
-			second: []Route{Raw(http.MethodGet, "/dup", coreText("b"))},
+			first:  []Route{Raw(stdhttp.MethodGet, "/dup", coreText("a"))},
+			second: []Route{Raw(stdhttp.MethodGet, "/dup", coreText("b"))},
 			reach:  "/dup",
 		},
 		{
 			name:   "模板与 Gin 写法等价冲突 / template equals gin syntax",
-			first:  []Route{Raw(http.MethodGet, "/u/:id", coreText("a"))},
-			second: []Route{Raw(http.MethodGet, "/u/{id}", coreText("b"))},
+			first:  []Route{Raw(stdhttp.MethodGet, "/u/:id", coreText("a"))},
+			second: []Route{Raw(stdhttp.MethodGet, "/u/{id}", coreText("b"))},
 			reach:  "/u/1",
 		},
 		{
 			name:   "参数名冲突 / param name conflict",
-			first:  []Route{Raw(http.MethodGet, "/p/:id", coreText("a"))},
-			second: []Route{Raw(http.MethodGet, "/p/:name", coreText("b"))},
+			first:  []Route{Raw(stdhttp.MethodGet, "/p/:id", coreText("a"))},
+			second: []Route{Raw(stdhttp.MethodGet, "/p/:name", coreText("b"))},
 			reach:  "/p/1",
 		},
 		{
 			name:    "同批次后一条冲突不回滚前一条 / in-batch conflict keeps earlier routes",
-			second:  []Route{Raw(http.MethodGet, "/ok", coreText("ok")), Raw(http.MethodGet, "/ok", coreText("again")), Raw(http.MethodGet, "/after", coreText("x"))},
+			second:  []Route{Raw(stdhttp.MethodGet, "/ok", coreText("ok")), Raw(stdhttp.MethodGet, "/ok", coreText("again")), Raw(stdhttp.MethodGet, "/after", coreText("x"))},
 			reach:   "/ok",
 			missing: "/after",
 		},
@@ -420,11 +420,11 @@ func TestCoreRegisterConflict(t *testing.T) {
 			if !errors.Is(err, ErrRouteConflict) {
 				t.Fatalf("err = %v, want ErrRouteConflict", err)
 			}
-			if rec := coreDo(s, http.MethodGet, tt.reach, ""); rec.Code != http.StatusOK {
+			if rec := coreDo(s, stdhttp.MethodGet, tt.reach, ""); rec.Code != stdhttp.StatusOK {
 				t.Errorf("%s status = %d, want 200", tt.reach, rec.Code)
 			}
 			if tt.missing != "" {
-				if rec := coreDo(s, http.MethodGet, tt.missing, ""); rec.Code != http.StatusNotFound {
+				if rec := coreDo(s, stdhttp.MethodGet, tt.missing, ""); rec.Code != stdhttp.StatusNotFound {
 					t.Errorf("%s status = %d, want 404", tt.missing, rec.Code)
 				}
 			}
@@ -445,10 +445,10 @@ func TestCoreUseNilMiddlewareWarns(t *testing.T) {
 	if got := strings.Count(buf.String(), "nil middleware passed to Use"); got != 2 {
 		t.Errorf("warning count = %d, want 2; log: %q", got, buf.String())
 	}
-	if err := s.Register(Raw(http.MethodGet, "/x", coreText("x"))); err != nil {
+	if err := s.Register(Raw(stdhttp.MethodGet, "/x", coreText("x"))); err != nil {
 		t.Fatal(err)
 	}
-	if rec := coreDo(s, http.MethodGet, "/x", ""); rec.Code != http.StatusOK {
+	if rec := coreDo(s, stdhttp.MethodGet, "/x", ""); rec.Code != stdhttp.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	if len(trace) != 1 {
@@ -460,7 +460,7 @@ func TestCoreUseNilMiddlewareWarns(t *testing.T) {
 // TestCoreGlobalMiddlewareReturningNil reproduces: a global middleware returning a nil
 // handler makes the first request panic.
 func TestCoreGlobalMiddlewareReturningNil(t *testing.T) {
-	s := coreNewServer(t, nil, Raw(http.MethodGet, "/x", coreText("x")))
+	s := coreNewServer(t, nil, Raw(stdhttp.MethodGet, "/x", coreText("x")))
 	s.Use(func(Handler) Handler { return nil })
 	var rec *httptest.ResponseRecorder
 	func() {
@@ -469,9 +469,9 @@ func TestCoreGlobalMiddlewareReturningNil(t *testing.T) {
 				t.Fatalf("ServeHTTP panicked: %v", r)
 			}
 		}()
-		rec = coreDo(s, http.MethodGet, "/x", "")
+		rec = coreDo(s, stdhttp.MethodGet, "/x", "")
 	}()
-	if rec.Code != http.StatusInternalServerError {
+	if rec.Code != stdhttp.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", rec.Code)
 	}
 }
@@ -482,10 +482,10 @@ func TestCoreGlobalMiddlewareReturningNil(t *testing.T) {
 func TestCoreAfterStart(t *testing.T) {
 	logger, buf := coreNewLogger()
 	var trace []string
-	s := coreNewServer(t, []ServerOption{WithErrorLog(logger)}, Raw(http.MethodGet, "/x", coreText("x")))
+	s := coreNewServer(t, []ServerOption{WithErrorLog(logger)}, Raw(stdhttp.MethodGet, "/x", coreText("x")))
 	g := s.Group("/g")
 
-	if rec := coreDo(s, http.MethodGet, "/x", ""); rec.Code != http.StatusOK {
+	if rec := coreDo(s, stdhttp.MethodGet, "/x", ""); rec.Code != stdhttp.StatusOK {
 		t.Fatalf("first request status = %d", rec.Code)
 	}
 	if !s.started.Load() {
@@ -499,9 +499,9 @@ func TestCoreAfterStart(t *testing.T) {
 		name string
 		err  error
 	}{
-		{"Server.Register", s.Register(Raw(http.MethodGet, "/y", coreText("y")))},
-		{"Group.Register", g.Register(Raw(http.MethodGet, "/y", coreText("y")))},
-		{"Server.Group.Register", s.Group("/h").Register(Raw(http.MethodGet, "/y", coreText("y")))},
+		{"Server.Register", s.Register(Raw(stdhttp.MethodGet, "/y", coreText("y")))},
+		{"Group.Register", g.Register(Raw(stdhttp.MethodGet, "/y", coreText("y")))},
+		{"Server.Group.Register", s.Group("/h").Register(Raw(stdhttp.MethodGet, "/y", coreText("y")))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -511,7 +511,7 @@ func TestCoreAfterStart(t *testing.T) {
 		})
 	}
 
-	if rec := coreDo(s, http.MethodGet, "/x", ""); rec.Code != http.StatusOK {
+	if rec := coreDo(s, stdhttp.MethodGet, "/x", ""); rec.Code != stdhttp.StatusOK {
 		t.Fatalf("second request status = %d", rec.Code)
 	}
 	if len(trace) != 0 {
@@ -543,8 +543,8 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 		}
 	})
 	if err := s.Register(
-		Raw(http.MethodGet, "/users/{id}", coreText("user")),
-		Raw(http.MethodGet, "/docs", coreText("docs")),
+		Raw(stdhttp.MethodGet, "/users/{id}", coreText("user")),
+		Raw(stdhttp.MethodGet, "/docs", coreText("docs")),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -557,10 +557,10 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 		wantRoute  string
 		check      func(t *testing.T, rec *httptest.ResponseRecorder)
 	}{
-		{name: "命中 / matched", method: http.MethodGet, target: "/users/7", wantStatus: 200, wantRoute: "/users/:id"},
-		{name: "HEAD 回退 GET / HEAD falls back to GET", method: http.MethodHead, target: "/docs", wantStatus: 200, wantRoute: "/docs"},
+		{name: "命中 / matched", method: stdhttp.MethodGet, target: "/users/7", wantStatus: 200, wantRoute: "/users/:id"},
+		{name: "HEAD 回退 GET / HEAD falls back to GET", method: stdhttp.MethodHead, target: "/docs", wantStatus: 200, wantRoute: "/docs"},
 		{
-			name: "404", method: http.MethodGet, target: "/nope", wantStatus: 404,
+			name: "404", method: stdhttp.MethodGet, target: "/nope", wantStatus: 404,
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if got := rec.Body.String(); got != "404 page not found" {
 					t.Errorf("body = %q", got)
@@ -571,7 +571,7 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 			},
 		},
 		{
-			name: "405 带 Allow / 405 with Allow", method: http.MethodPost, target: "/users/7", wantStatus: 405,
+			name: "405 带 Allow / 405 with Allow", method: stdhttp.MethodPost, target: "/users/7", wantStatus: 405,
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if got := rec.Header().Get("Allow"); got != "GET, HEAD, OPTIONS" {
 					t.Errorf("Allow = %q", got)
@@ -582,7 +582,7 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 			},
 		},
 		{
-			name: "OPTIONS 自动 204 / automatic OPTIONS 204", method: http.MethodOptions, target: "/docs", wantStatus: 204,
+			name: "OPTIONS 自动 204 / automatic OPTIONS 204", method: stdhttp.MethodOptions, target: "/docs", wantStatus: 204,
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if got := rec.Header().Get("Allow"); !strings.Contains(got, "OPTIONS") || !strings.Contains(got, "GET") {
 					t.Errorf("Allow = %q", got)
@@ -593,7 +593,7 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 			},
 		},
 		{
-			name: "TSR 301", method: http.MethodGet, target: "/docs/?q=1", wantStatus: 301,
+			name: "TSR 301", method: stdhttp.MethodGet, target: "/docs/?q=1", wantStatus: 301,
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if got := rec.Header().Get("Location"); got != "/docs?q=1" {
 					t.Errorf("Location = %q", got)
@@ -601,7 +601,7 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 			},
 		},
 		{
-			name: "非法路径 400 / invalid path 400", method: http.MethodGet, target: "/users/../docs", wantStatus: 400,
+			name: "非法路径 400 / invalid path 400", method: stdhttp.MethodGet, target: "/users/../docs", wantStatus: 400,
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				if er := coreErrBody(t, rec); er.Error != "invalid request path" {
 					t.Errorf("body = %+v", er)
@@ -632,7 +632,7 @@ func TestCoreDispatchThroughGlobalMiddleware(t *testing.T) {
 // TestCoreBodyLimit 测试 Server 级与路由级请求体限额及 lazy 语义。
 // TestCoreBodyLimit tests server- and route-level body limits and laziness.
 func TestCoreBodyLimit(t *testing.T) {
-	ignoreBody := Raw(http.MethodPost, "/x", coreText("ignored"))
+	ignoreBody := Raw(stdhttp.MethodPost, "/x", coreText("ignored"))
 	small := strings.Repeat("a", 4)
 	big := strings.Repeat("a", 64)
 
@@ -644,15 +644,15 @@ func TestCoreBodyLimit(t *testing.T) {
 		body       string
 		wantStatus int
 	}{
-		{name: "Server 限额内 / within server limit", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(http.MethodPost, "/x", coreReadAll()), body: small, wantStatus: 200},
-		{name: "Server 超限 413 / over server limit 413", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(http.MethodPost, "/x", coreReadAll()), body: big, wantStatus: 413},
-		{name: "路由放宽 / route raises limit", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(http.MethodPost, "/x", coreReadAll(), WithBodyLimit(128)), body: big, wantStatus: 200},
-		{name: "路由收紧 / route lowers limit", route: Raw(http.MethodPost, "/x", coreReadAll(), WithBodyLimit(4)), body: big, wantStatus: 413},
-		{name: "路由 WithUnlimitedBody 不限 / route unlimited helper", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(http.MethodPost, "/x", coreReadAll(), WithUnlimitedBody()), body: big, wantStatus: 200},
-		{name: "路由 0 沿用 Server / route 0 inherits", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(http.MethodPost, "/x", coreReadAll(), WithBodyLimit(0)), body: big, wantStatus: 413},
-		{name: "WithMaxBodyBytes(0) 不限 / unlimited", opts: []ServerOption{WithMaxBodyBytes(0)}, route: Raw(http.MethodPost, "/x", coreReadAll()), body: strings.Repeat("b", 64<<10), wantStatus: 200},
-		{name: "WithMaxBodyBytes(-1) 不限 / unlimited", opts: []ServerOption{WithMaxBodyBytes(-1)}, route: Raw(http.MethodPost, "/x", coreReadAll()), body: big, wantStatus: 200},
-		{name: "Server.With 默认限额 / Server.With default limit", setup: func(s *Server) { s.With(WithBodyLimit(4)) }, route: Raw(http.MethodPost, "/x", coreReadAll()), body: big, wantStatus: 413},
+		{name: "Server 限额内 / within server limit", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll()), body: small, wantStatus: 200},
+		{name: "Server 超限 413 / over server limit 413", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll()), body: big, wantStatus: 413},
+		{name: "路由放宽 / route raises limit", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll(), WithBodyLimit(128)), body: big, wantStatus: 200},
+		{name: "路由收紧 / route lowers limit", route: Raw(stdhttp.MethodPost, "/x", coreReadAll(), WithBodyLimit(4)), body: big, wantStatus: 413},
+		{name: "路由 WithUnlimitedBody 不限 / route unlimited helper", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll(), WithUnlimitedBody()), body: big, wantStatus: 200},
+		{name: "路由 0 沿用 Server / route 0 inherits", opts: []ServerOption{WithMaxBodyBytes(8)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll(), WithBodyLimit(0)), body: big, wantStatus: 413},
+		{name: "WithMaxBodyBytes(0) 不限 / unlimited", opts: []ServerOption{WithMaxBodyBytes(0)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll()), body: strings.Repeat("b", 64<<10), wantStatus: 200},
+		{name: "WithMaxBodyBytes(-1) 不限 / unlimited", opts: []ServerOption{WithMaxBodyBytes(-1)}, route: Raw(stdhttp.MethodPost, "/x", coreReadAll()), body: big, wantStatus: 200},
+		{name: "Server.With 默认限额 / Server.With default limit", setup: func(s *Server) { s.With(WithBodyLimit(4)) }, route: Raw(stdhttp.MethodPost, "/x", coreReadAll()), body: big, wantStatus: 413},
 		{
 			name: "typed JSON 超限 413 / typed JSON over limit",
 			opts: []ServerOption{WithMaxBodyBytes(8)},
@@ -679,7 +679,7 @@ func TestCoreBodyLimit(t *testing.T) {
 			if err := s.Register(tt.route); err != nil {
 				t.Fatal(err)
 			}
-			rec := coreDo(s, http.MethodPost, "/x", tt.body, "Content-Type", "application/json")
+			rec := coreDo(s, stdhttp.MethodPost, "/x", tt.body, "Content-Type", "application/json")
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d; body %q", rec.Code, tt.wantStatus, rec.Body.String())
 			}
@@ -707,7 +707,7 @@ func TestCoreBodyLimitDefault32MiB(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skip 32MiB body in -short mode")
 	}
-	s := coreNewServer(t, nil, Raw(http.MethodPost, "/x", coreReadAll()))
+	s := coreNewServer(t, nil, Raw(stdhttp.MethodPost, "/x", coreReadAll()))
 	tests := []struct {
 		name       string
 		size       int64
@@ -718,7 +718,7 @@ func TestCoreBodyLimitDefault32MiB(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/x", io.LimitReader(coreZeroReader{}, tt.size))
+			req := httptest.NewRequest(stdhttp.MethodPost, "/x", io.LimitReader(coreZeroReader{}, tt.size))
 			rec := httptest.NewRecorder()
 			s.ServeHTTP(rec, req)
 			if rec.Code != tt.wantStatus {
@@ -734,13 +734,13 @@ func TestCoreBodyLimitDefault32MiB(t *testing.T) {
 func TestCoreErrorAfterCommitLogged(t *testing.T) {
 	logger, buf := coreNewLogger()
 	s := coreNewServer(t, []ServerOption{WithErrorLog(logger)},
-		Raw(http.MethodGet, "/x", func(_ context.Context, _ *Request, resp *Response) error {
-			resp.WriteHeader(http.StatusAccepted)
+		Raw(stdhttp.MethodGet, "/x", func(_ context.Context, _ *Request, resp *Response) error {
+			resp.WriteHeader(stdhttp.StatusAccepted)
 			_, _ = resp.Write([]byte("partial"))
 			return errors.New("secret failure")
 		}))
-	rec := coreDo(s, http.MethodGet, "/x", "")
-	if rec.Code != http.StatusAccepted || rec.Body.String() != "partial" {
+	rec := coreDo(s, stdhttp.MethodGet, "/x", "")
+	if rec.Code != stdhttp.StatusAccepted || rec.Body.String() != "partial" {
 		t.Errorf("response = %d %q", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(buf.String(), "error after response was committed") {
@@ -757,7 +757,7 @@ func TestCoreCustomErrorHandler(t *testing.T) {
 		got = append(got, err)
 		resp.WriteHeader(StatusFromError(err))
 		_, _ = resp.Write([]byte("custom"))
-	})}, Raw(http.MethodGet, "/x", func(context.Context, *Request, *Response) error { return ErrForbidden }))
+	})}, Raw(stdhttp.MethodGet, "/x", func(context.Context, *Request, *Response) error { return ErrForbidden }))
 
 	tests := []struct {
 		target     string
@@ -770,7 +770,7 @@ func TestCoreCustomErrorHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
 			got = nil
-			rec := coreDo(s, http.MethodGet, tt.target, "")
+			rec := coreDo(s, stdhttp.MethodGet, tt.target, "")
 			if rec.Code != tt.wantStatus || rec.Body.String() != "custom" {
 				t.Errorf("response = %d %q", rec.Code, rec.Body.String())
 			}
@@ -782,9 +782,9 @@ func TestCoreCustomErrorHandler(t *testing.T) {
 }
 
 // TestCoreHTTPServerConfig 测试 WithAddr/WithReadHeaderTimeout/WithBaseContext/WithErrorLog 等传入底层
-// http.Server；Run("") 使用 WithAddr，非法地址返回错误。
+// stdhttp.Server；Run("") 使用 WithAddr，非法地址返回错误。
 // TestCoreHTTPServerConfig tests that WithAddr/WithReadHeaderTimeout/WithBaseContext/
-// WithErrorLog etc. reach the underlying http.Server; Run("") uses WithAddr and an invalid
+// WithErrorLog etc. reach the underlying stdhttp.Server; Run("") uses WithAddr and an invalid
 // address returns an error.
 func TestCoreHTTPServerConfig(t *testing.T) {
 	type ctxKey struct{}
@@ -856,7 +856,7 @@ func TestCoreHTTPServerConfig(t *testing.T) {
 // nil after ctx is canceled.
 func TestCoreRunContextUsesWithAddr(t *testing.T) {
 	addr := coreFreeAddr(t)
-	s := coreNewServer(t, []ServerOption{WithAddr(addr)}, Raw(http.MethodGet, "/ping", coreText("pong")))
+	s := coreNewServer(t, []ServerOption{WithAddr(addr)}, Raw(stdhttp.MethodGet, "/ping", coreText("pong")))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	errCh := make(chan error, 1)
@@ -898,7 +898,7 @@ func coreStartSlow(t *testing.T, opts ...ServerOption) (s *Server, cancel contex
 	t.Helper()
 	started := make(chan struct{})
 	release = make(chan struct{})
-	s = coreNewServer(t, opts, Raw(http.MethodGet, "/slow", func(_ context.Context, _ *Request, resp *Response) error {
+	s = coreNewServer(t, opts, Raw(stdhttp.MethodGet, "/slow", func(_ context.Context, _ *Request, resp *Response) error {
 		close(started)
 		<-release
 		_, err := resp.Write([]byte("done"))
@@ -994,7 +994,7 @@ func TestCoreServeContextShutdownTimeout(t *testing.T) {
 func TestCoreConcurrentServeAndRegister(t *testing.T) {
 	logger, _ := coreNewLogger()
 	for iter := 0; iter < 20; iter++ {
-		s := coreNewServer(t, []ServerOption{WithErrorLog(logger)}, Raw(http.MethodGet, "/a", coreText("a")))
+		s := coreNewServer(t, []ServerOption{WithErrorLog(logger)}, Raw(stdhttp.MethodGet, "/a", coreText("a")))
 		start := make(chan struct{})
 		var wg sync.WaitGroup
 		var regMu sync.Mutex
@@ -1005,7 +1005,7 @@ func TestCoreConcurrentServeAndRegister(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				if rec := coreDo(s, http.MethodGet, "/a?x=1", ""); rec.Code != http.StatusOK {
+				if rec := coreDo(s, stdhttp.MethodGet, "/a?x=1", ""); rec.Code != stdhttp.StatusOK {
 					t.Errorf("status = %d", rec.Code)
 				}
 			}()
@@ -1018,9 +1018,9 @@ func TestCoreConcurrentServeAndRegister(t *testing.T) {
 				path := fmt.Sprintf("/r%d", i)
 				var err error
 				if i%2 == 0 {
-					err = s.Register(Raw(http.MethodGet, path, coreText("r")))
+					err = s.Register(Raw(stdhttp.MethodGet, path, coreText("r")))
 				} else {
-					err = s.Group("/g").Register(Raw(http.MethodGet, path, coreText("r")))
+					err = s.Group("/g").Register(Raw(stdhttp.MethodGet, path, coreText("r")))
 					path = "/g" + path
 				}
 				switch {
@@ -1048,9 +1048,79 @@ func TestCoreConcurrentServeAndRegister(t *testing.T) {
 		close(start)
 		wg.Wait()
 		for path := range registered {
-			if rec := coreDo(s, http.MethodGet, path, ""); rec.Code != http.StatusOK {
+			if rec := coreDo(s, stdhttp.MethodGet, path, ""); rec.Code != stdhttp.StatusOK {
 				t.Errorf("registered route %s status = %d", path, rec.Code)
 			}
+		}
+	}
+}
+
+func TestCoreRejectsConcurrentServeAndAllowsListenRetry(t *testing.T) {
+	s := coreNewServer(t, nil, Raw("GET", "/", coreText("ok")))
+	if err := s.Run("127.0.0.1:99999"); err == nil {
+		t.Fatal("invalid address unexpectedly started")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ln) }()
+	defer s.Close()
+	res, err := coreClient().Get("http://" + ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != stdhttp.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+
+	// An already closed listener keeps the test bounded even if the guard regresses.
+	second, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = second.Close()
+	if err := s.Serve(second); !errors.Is(err, ErrServerRunning) {
+		t.Fatalf("second Serve = %v", err)
+	}
+	if err := s.Run("127.0.0.1:99999"); !errors.Is(err, ErrServerRunning) {
+		t.Fatalf("concurrent Run = %v", err)
+	}
+	if err := s.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrServerClosed) {
+			t.Fatalf("first Serve = %v", err)
+		}
+	case <-time.After(coreWait):
+		t.Fatal("Shutdown did not stop the first server")
+	}
+	if err := s.Serve(second); !errors.Is(err, ErrServerClosed) {
+		t.Fatalf("Serve after Shutdown = %v", err)
+	}
+}
+
+func TestBodyLimitBeforeGlobalMiddleware(t *testing.T) {
+	s := coreNewServer(t, nil, Raw("GET", "/abc", coreReadAll(), WithBodyLimit(2)),
+		Raw("GET", "/ab", coreReadAll(), WithBodyLimit(4)),
+		Raw("GET", "/org/:org/:id", coreReadAll(), WithBodyLimit(4)),
+		Raw("GET", "/org/:org/*path", coreReadAll(), WithBodyLimit(2)))
+	s.Use(func(next Handler) Handler {
+		return func(ctx context.Context, req *Request, resp *Response) error {
+			if _, err := io.ReadAll(req.Raw.Body); err != nil {
+				return err
+			}
+			return next(ctx, req, resp)
+		}
+	})
+	for path, want := range map[string]int{"/abc": 413, "/ab": 200, "/org/x/item": 200, "/org/x/a/b": 413} {
+		if rec := coreDo(s, "HEAD", path, "123"); rec.Code != want {
+			t.Errorf("HEAD %s = %d, want %d", path, rec.Code, want)
 		}
 	}
 }

@@ -1,8 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	"mime/multipart"
+	stdhttp "net/http"
 	"net/url"
 	"sync"
 )
@@ -10,12 +11,12 @@ import (
 // Request 是 HTTP 请求上下文。
 // Request is the HTTP request context.
 //
-// 提供对原始 http.Request、路径参数、查询参数等的访问。
-// Provides access to the original http.Request, path parameters, query parameters, etc.
+// 提供对原始 stdhttp.Request、路径参数、查询参数等的访问。
+// Provides access to the original stdhttp.Request, path parameters, query parameters, etc.
 type Request struct {
-	// Raw 是原始的 http.Request
-	// Raw is the original http.Request
-	Raw *http.Request
+	// Raw 是原始的 stdhttp.Request
+	// Raw is the original stdhttp.Request
+	Raw *stdhttp.Request
 
 	// Params 是路径参数（从 radix tree 匹配得到）
 	// Params are path parameters (matched from radix tree)
@@ -42,6 +43,9 @@ type Request struct {
 	// query is the lazily parsed and cached query
 	query     url.Values
 	queryOnce sync.Once
+
+	// Keep ownership even if middleware restores a different Raw request.
+	multipartForm *multipart.Form
 }
 
 // Context 返回请求的 context。

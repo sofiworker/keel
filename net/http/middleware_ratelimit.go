@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"math"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -12,7 +12,7 @@ import (
 // ErrTooManyRequests 表示 429 Too Many Requests。
 // ErrTooManyRequests represents 429 Too Many Requests.
 var ErrTooManyRequests = HTTPError{
-	Status:  http.StatusTooManyRequests,
+	Status:  stdhttp.StatusTooManyRequests,
 	Message: "too many requests",
 }
 

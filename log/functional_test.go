@@ -1,4 +1,4 @@
-package glog_test
+package log_test
 
 import (
 	"context"
@@ -13,11 +13,11 @@ import (
 
 func TestContextLoggingTraceFields(t *testing.T) {
 	logFilePath, _ := createTempLogFile(t)
-	err := glog.Configure(
-		glog.WithOutputPaths(logFilePath),
-		glog.WithEncoding(glog.JSONEncoding),
-		glog.WithDisableCaller(true),
-		glog.WithTraceExtractor(func(context.Context) (string, string) {
+	err := log.Configure(
+		log.WithOutputPaths(logFilePath),
+		log.WithEncoding(log.JSONEncoding),
+		log.WithDisableCaller(true),
+		log.WithTraceExtractor(func(context.Context) (string, string) {
 			return "0102030405060708090a0b0c0d0e0f10", "0102030405060708"
 		}),
 	)
@@ -25,7 +25,7 @@ func TestContextLoggingTraceFields(t *testing.T) {
 		t.Fatalf("Failed to configure: %v", err)
 	}
 
-	glog.InfoContext(context.Background(), "with trace")
+	log.InfoContext(context.Background(), "with trace")
 	time.Sleep(100 * time.Millisecond)
 
 	content, err := os.ReadFile(logFilePath)

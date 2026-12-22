@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -34,15 +34,11 @@ type RequestInfo struct {
 	Err error
 }
 
-// FinalStatus 计算中间件视角下请求的最终状态码：next 返回错误且响应未写出时，状态由外层
-// 错误处理器写出，此时按 StatusFromError 推断；否则取已写出的状态码。日志、指标、追踪中间件
-// 应使用它，而不是直接读 resp.StatusCode()（后者在出错时仍是 200）。
-// FinalStatus computes a request's final status from a middleware's point of view: when
-// next errored and nothing was written, the outer error handler will write it, so it is
-// inferred via StatusFromError; otherwise the written status is used. Logging, metrics and
-// tracing middleware should use it rather than resp.StatusCode() (still 200 on error).
+// FinalStatus 返回最终状态。错误处理器尚未执行且未提交响应时，按错误推断状态。
+// FinalStatus reports the actual status after completion. Before the error handler
+// runs, an unwritten response's status is inferred from the error.
 func FinalStatus(resp *Response, err error) int {
-	if err != nil && !resp.Written() {
+	if err != nil && !resp.Written() && (resp.lifecycle == nil || !resp.lifecycle.finished) {
 		return StatusFromError(err)
 	}
 	return resp.StatusCode()
@@ -55,19 +51,20 @@ func Observe(fn func(RequestInfo)) Middleware {
 		if fn == nil {
 			return next
 		}
-		return func(ctx context.Context, req *Request, resp *Response) error {
+		return func(ctx context.Context, req *Request, resp *Response) (err error) {
 			start := time.Now()
-			err := next(ctx, req, resp)
-			fn(RequestInfo{
-				Method:       wire.LogToken(req.Raw.Method),
-				Route:        req.Route(),
-				Path:         wire.LogToken(req.Raw.URL.Path),
-				Status:       FinalStatus(resp, err),
-				Latency:      time.Since(start),
-				BytesWritten: resp.Size(),
-				Err:          err,
+			defer resp.OnFinish(func() {
+				fn(RequestInfo{
+					Method:       wire.LogToken(req.Raw.Method),
+					Route:        req.Route(),
+					Path:         wire.LogToken(req.Raw.URL.Path),
+					Status:       FinalStatus(resp, err),
+					Latency:      time.Since(start),
+					BytesWritten: resp.Size(),
+					Err:          err,
+				})
 			})
-			return err
+			return next(ctx, req, resp)
 		}
 	}
 }

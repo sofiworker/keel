@@ -19,13 +19,13 @@ import (
     stdhttp "net/http"
     "net/http/httptest"
 
-    keelhttp "github.com/sofiworker/keel/net/http"
+    http "github.com/sofiworker/keel/net/http"
 )
 
 func main() {
-    server := keelhttp.NewServer()
-    route := keelhttp.Raw(stdhttp.MethodGet, "/hello",
-        func(_ context.Context, _ *keelhttp.Request, response *keelhttp.Response) error {
+    server := http.NewServer()
+    route := http.Raw(stdhttp.MethodGet, "/hello",
+        func(_ context.Context, _ *http.Request, response *http.Response) error {
             _, err := response.Write([]byte("hello"))
             return err
         })
@@ -76,7 +76,7 @@ func main() {
 ```
 
 Output: `hello`. The explicit alias `cache` works with the current
-`package gcache` declaration. See [Cache](cache.md) for backend contracts and local caches.
+`package cache` declaration. See [Cache](cache.md) for backend contracts and local caches.
 
 ## Composition and ownership
 

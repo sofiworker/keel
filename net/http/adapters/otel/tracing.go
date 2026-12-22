@@ -1,13 +1,13 @@
-package ghttpotel
+package httpotel
 
 import (
 	"context"
 	"net"
 	"net/http"
 
-	"github.com/sofiworker/keel/net/http"
+	keelhttp "github.com/sofiworker/keel/net/http"
 	"github.com/sofiworker/keel/net/http/wire"
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 )
 
 // OTel 语义约定属性名。
@@ -42,13 +42,13 @@ func serverAddress(c config, r *http.Request) string {
 // Tracing returns a tracing middleware: it extracts the upstream context, starts a span and
 // passes the span ctx down the chain. A status >=500 or a handler error marks the span as
 // error and records it. A nil tracer passes through.
-func Tracing(tracer gotel.Tracer, opts ...Option) ghttp.Middleware {
+func Tracing(tracer keelotel.Tracer, opts ...Option) keelhttp.Middleware {
 	c := newConfig(opts)
-	return func(next ghttp.Handler) ghttp.Handler {
+	return func(next keelhttp.Handler) keelhttp.Handler {
 		if tracer == nil {
 			return next
 		}
-		return func(ctx context.Context, req *ghttp.Request, resp *ghttp.Response) error {
+		return func(ctx context.Context, req *keelhttp.Request, resp *keelhttp.Response) (err error) {
 			method := wire.LogToken(req.Raw.Method)
 			route := req.Route()
 			name := method + " " + UnmatchedRoute
@@ -57,16 +57,30 @@ func Tracing(tracer gotel.Tracer, opts ...Option) ghttp.Middleware {
 			}
 
 			ctx, _ = tracer.Extract(ctx, HeaderCarrier(req.Raw.Header))
-			ctx, span := tracer.Start(ctx, name, gotel.WithSpanKind(gotel.SpanKindServer))
-			defer span.End()
+			ctx, span := tracer.Start(ctx, name, keelotel.WithSpanKind(keelotel.SpanKindServer))
+			defer resp.OnFinish(func() {
+				defer span.End()
+				status := keelhttp.FinalStatus(resp, err)
+				span.SetAttributes(keelotel.KV(AttrStatusCode, int64(status)))
+				if err != nil {
+					span.RecordError(err)
+				}
+				if err != nil || status >= 500 {
+					desc := http.StatusText(status)
+					if err != nil {
+						desc = err.Error()
+					}
+					span.SetStatus(keelotel.StatusCodeError, desc)
+				}
+			})
 
-			attrs := []gotel.KeyValue{
-				gotel.KV(AttrMethod, method),
-				gotel.KV(AttrURLPath, wire.LogToken(req.Raw.URL.Path)),
-				gotel.KV(AttrServerAddr, serverAddress(c, req.Raw)),
+			attrs := []keelotel.KeyValue{
+				keelotel.KV(AttrMethod, method),
+				keelotel.KV(AttrURLPath, wire.LogToken(req.Raw.URL.Path)),
+				keelotel.KV(AttrServerAddr, serverAddress(c, req.Raw)),
 			}
 			if route != "" {
-				attrs = append(attrs, gotel.KV(AttrRoute, route))
+				attrs = append(attrs, keelotel.KV(AttrRoute, route))
 			}
 			span.SetAttributes(attrs...)
 
@@ -77,21 +91,7 @@ func Tracing(tracer gotel.Tracer, opts ...Option) ghttp.Middleware {
 			}
 
 			req.Raw = req.Raw.WithContext(ctx)
-			err := next(ctx, req, resp)
-
-			status := ghttp.FinalStatus(resp, err)
-			span.SetAttributes(gotel.KV(AttrStatusCode, int64(status)))
-			if err != nil {
-				span.RecordError(err)
-			}
-			if err != nil || status >= 500 {
-				desc := http.StatusText(status)
-				if err != nil {
-					desc = err.Error()
-				}
-				span.SetStatus(gotel.StatusCodeError, desc)
-			}
-			return err
+			return next(ctx, req, resp)
 		}
 	}
 }

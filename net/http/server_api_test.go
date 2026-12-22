@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -13,7 +13,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/sofiworker/keel/gerr"
+	keelerr "github.com/sofiworker/keel/err"
 	"github.com/sofiworker/keel/net/http/wire"
 )
 
@@ -31,13 +31,13 @@ func TestAPIMethodConstructors(t *testing.T) {
 		route  Route
 		method string
 	}{
-		{Get("/x", h), http.MethodGet},
-		{Post("/x", h), http.MethodPost},
-		{Put("/x", h), http.MethodPut},
-		{Patch("/x", h), http.MethodPatch},
-		{Delete("/x", h), http.MethodDelete},
-		{Head("/x", h), http.MethodHead},
-		{Options("/x", h), http.MethodOptions},
+		{Get("/x", h), stdhttp.MethodGet},
+		{Post("/x", h), stdhttp.MethodPost},
+		{Put("/x", h), stdhttp.MethodPut},
+		{Patch("/x", h), stdhttp.MethodPatch},
+		{Delete("/x", h), stdhttp.MethodDelete},
+		{Head("/x", h), stdhttp.MethodHead},
+		{Options("/x", h), stdhttp.MethodOptions},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method, func(t *testing.T) {
@@ -45,7 +45,7 @@ func TestAPIMethodConstructors(t *testing.T) {
 				t.Fatalf("route = %+v", tt.route)
 			}
 			rec := coreServe(t, tt.route, tt.method, "/x", "")
-			if rec.Code != http.StatusOK {
+			if rec.Code != stdhttp.StatusOK {
 				t.Errorf("status = %d", rec.Code)
 			}
 		})
@@ -62,11 +62,11 @@ func TestAPIConstructorErrors(t *testing.T) {
 		{"nil endpoint", Get[NoDataType, string]("/x", nil)},
 		{"bad body type", Post("/x", func(context.Context, RequestOf[int]) (string, error) { return "", nil })},
 		{"bad result type", Get("/x", func(context.Context, RequestOf[NoDataType]) (chan int, error) { return nil, nil })},
-		{"nil action", HandleAction[NoDataType](http.MethodPost, "/x", nil)},
-		{"bad action body", HandleAction(http.MethodPost, "/x", func(context.Context, RequestOf[string]) error { return nil })},
-		{"nil procedure", HandleProcedure(http.MethodPost, "/x", nil)},
-		{"nil raw", Raw(http.MethodGet, "/x", nil)},
-		{"empty path", Raw(http.MethodGet, "", coreText("x"))},
+		{"nil action", HandleAction[NoDataType](stdhttp.MethodPost, "/x", nil)},
+		{"bad action body", HandleAction(stdhttp.MethodPost, "/x", func(context.Context, RequestOf[string]) error { return nil })},
+		{"nil procedure", HandleProcedure(stdhttp.MethodPost, "/x", nil)},
+		{"nil raw", Raw(stdhttp.MethodGet, "/x", nil)},
+		{"empty path", Raw(stdhttp.MethodGet, "", coreText("x"))},
 		{"bad method", Raw("GE T", "/x", coreText("x"))},
 	}
 	for _, tt := range tests {
@@ -86,26 +86,26 @@ func TestAPIConstructorErrors(t *testing.T) {
 // error chain, and actions can read the body.
 func TestAPIActionAndProcedure(t *testing.T) {
 	var got string
-	action := HandleAction(http.MethodPost, "/a", func(ctx context.Context, req RequestOf[coreUser]) error {
+	action := HandleAction(stdhttp.MethodPost, "/a", func(ctx context.Context, req RequestOf[coreUser]) error {
 		u, err := req.Data(ctx)
 		got = u.Name
 		return err
 	})
-	proc := HandleProcedure(http.MethodPost, "/p", func(context.Context) error { return ErrForbidden })
+	proc := HandleProcedure(stdhttp.MethodPost, "/p", func(context.Context) error { return ErrForbidden })
 	s := coreNewServer(t, nil, action, proc)
 
-	rec := coreDo(s, http.MethodPost, "/a", `{"name":"neo"}`, "Content-Type", "application/json")
-	if rec.Code != http.StatusNoContent || got != "neo" || rec.Body.Len() != 0 {
+	rec := coreDo(s, stdhttp.MethodPost, "/a", `{"name":"neo"}`, "Content-Type", "application/json")
+	if rec.Code != stdhttp.StatusNoContent || got != "neo" || rec.Body.Len() != 0 {
 		t.Errorf("action: code=%d got=%q body=%q", rec.Code, got, rec.Body.String())
 	}
-	if rec = coreDo(s, http.MethodPost, "/a", `{"bad":1}`); rec.Code != http.StatusBadRequest {
+	if rec = coreDo(s, stdhttp.MethodPost, "/a", `{"bad":1}`); rec.Code != stdhttp.StatusBadRequest {
 		t.Errorf("action bad body: code=%d", rec.Code)
 	}
-	if rec = coreDo(s, http.MethodPost, "/p", ""); rec.Code != http.StatusForbidden {
+	if rec = coreDo(s, stdhttp.MethodPost, "/p", ""); rec.Code != stdhttp.StatusForbidden {
 		t.Errorf("procedure error: code=%d", rec.Code)
 	}
 
-	err := NewServer().Register(HandleAction(http.MethodPost, "/x",
+	err := NewServer().Register(HandleAction(stdhttp.MethodPost, "/x",
 		func(context.Context, RequestOf[NoDataType]) error { return nil }, WithOutput(TextOutput())))
 	if err == nil {
 		t.Error("WithOutput on an action should fail")
@@ -146,7 +146,7 @@ func TestCodecInputs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := coreDo(s, http.MethodPost, tt.path, tt.body, tt.header...)
+			rec := coreDo(s, stdhttp.MethodPost, tt.path, tt.body, tt.header...)
 			if rec.Code != tt.status {
 				t.Fatalf("status = %d, want %d (%s)", rec.Code, tt.status, rec.Body.String())
 			}
@@ -161,7 +161,7 @@ func TestCodecInputs(t *testing.T) {
 // TestCodecOutputs tests JSON/XML/Text/OutputFunc outputs and their Content-Type.
 func TestCodecOutputs(t *testing.T) {
 	custom := OutputFunc[int](func(_ context.Context, resp *Response, v int) error {
-		resp.WriteHeader(http.StatusAccepted)
+		resp.WriteHeader(stdhttp.StatusAccepted)
 		_, err := fmt.Fprintf(resp, "n=%d", v)
 		return err
 	})
@@ -184,7 +184,7 @@ func TestCodecOutputs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			rec := coreDo(s, http.MethodGet, tt.path, "")
+			rec := coreDo(s, stdhttp.MethodGet, tt.path, "")
 			if rec.Code != tt.status {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.status)
 			}
@@ -207,7 +207,7 @@ func TestCodecTypeMismatch(t *testing.T) {
 		Post("/b", h, WithOutput(JSONOutput[int]())),
 		Post("/c", h, WithInput[coreUser](nil)),
 		Post("/d", h, WithOutput[string](nil)),
-		Raw(http.MethodGet, "/e", coreText("x"), WithInput(JSONInput[coreUser]())),
+		Raw(stdhttp.MethodGet, "/e", coreText("x"), WithInput(JSONInput[coreUser]())),
 	}
 	for i, r := range tests {
 		if err := NewServer().Register(r); err == nil {
@@ -227,12 +227,12 @@ func TestReplyDispatch(t *testing.T) {
 		return FileReply{Reader: strings.NewReader("0123456789"), Name: "a.txt", ModTime: modTime}
 	}
 	s := coreNewServer(t, nil,
-		Get("/reply", apiNoData(Reply[coreUser]{Body: coreUser{Name: "r"}, Status: http.StatusCreated,
-			Headers: http.Header{"X-A": {"1", "2"}}, Cookies: []*http.Cookie{{Name: "s", Value: "v"}, nil}})),
+		Get("/reply", apiNoData(Reply[coreUser]{Body: coreUser{Name: "r"}, Status: stdhttp.StatusCreated,
+			Headers: stdhttp.Header{"X-A": {"1", "2"}}, Cookies: []*stdhttp.Cookie{{Name: "s", Value: "v"}, nil}})),
 		Get("/reply-default", apiNoData(Reply[int]{Body: 1})),
-		Get("/reply-204", apiNoData(Reply[coreUser]{Status: http.StatusNoContent, Body: coreUser{Name: "x"}})),
+		Get("/reply-204", apiNoData(Reply[coreUser]{Status: stdhttp.StatusNoContent, Body: coreUser{Name: "x"}})),
 		Get("/reply-bad", apiNoData(Reply[int]{Status: 42})),
-		Get("/reply-ptr", apiNoData(&Reply[int]{Body: 2, Status: http.StatusAccepted})),
+		Get("/reply-ptr", apiNoData(&Reply[int]{Body: 2, Status: stdhttp.StatusAccepted})),
 		Get("/reply-nilptr", apiNoData[*Reply[int]](nil)),
 		Get("/file", func(context.Context, RequestOf[NoDataType]) (FileReply, error) { return file(), nil }),
 		Get("/stream", apiNoData(&StreamReply{Writer: func(w io.Writer) error {
@@ -281,7 +281,7 @@ func TestReplyDispatch(t *testing.T) {
 				t.Errorf("range body = %q", rec.Body.String())
 			}
 		}},
-		{"/file", []string{"If-Modified-Since", modTime.Add(time.Hour).Format(http.TimeFormat)}, 304, nil},
+		{"/file", []string{"If-Modified-Since", modTime.Add(time.Hour).Format(stdhttp.TimeFormat)}, 304, nil},
 		{"/stream", nil, 200, nil},
 		{"/redirect", nil, 302, func(t *testing.T, rec *httptest.ResponseRecorder) {
 			if rec.Header().Get("Location") != "/to" {
@@ -293,7 +293,7 @@ func TestReplyDispatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path+strings.Join(tt.header, ":"), func(t *testing.T) {
-			rec := coreDo(s, http.MethodGet, tt.path, "", tt.header...)
+			rec := coreDo(s, stdhttp.MethodGet, tt.path, "", tt.header...)
 			if rec.Code != tt.status {
 				t.Fatalf("status = %d, want %d (%s)", rec.Code, tt.status, rec.Body.String())
 			}
@@ -318,17 +318,17 @@ func TestErrorMappingKinds(t *testing.T) {
 		{"http error", NotFound("no user"), 404, "no user", ""},
 		{"wrapped http error", fmt.Errorf("svc: %w", Forbidden("nope")), 403, "nope", ""},
 		{"invalid input", fmt.Errorf("%w: bad id", ErrInvalidInput), 400, "invalid input", ""},
-		{"max bytes", fmt.Errorf("read: %w", &http.MaxBytesError{Limit: 1}), 413, "Request Entity Too Large", ""},
+		{"max bytes", fmt.Errorf("read: %w", &stdhttp.MaxBytesError{Limit: 1}), 413, "Request Entity Too Large", ""},
 		{"invalid format", fmt.Errorf("x: %w", wire.ErrInvalidFormat), 400, "Bad Request", ""},
-		{"gerr invalid", gerr.New("secret detail", gerr.WithKind(gerr.KindInvalid), gerr.WithCode("E1")), 400, "Bad Request", "E1"},
-		{"gerr not found", gerr.New("x", gerr.WithKind(gerr.KindNotFound)), 404, "Not Found", ""},
-		{"gerr conflict", gerr.New("x", gerr.WithKind(gerr.KindConflict)), 409, "Conflict", ""},
-		{"gerr permission", gerr.New("x", gerr.WithKind(gerr.KindPermission)), 403, "Forbidden", ""},
-		{"gerr unavailable", gerr.New("x", gerr.WithKind(gerr.KindUnavailable)), 503, "Service Unavailable", ""},
-		{"gerr timeout", gerr.New("x", gerr.WithKind(gerr.KindTimeout)), 504, "Gateway Timeout", ""},
-		{"gerr canceled", gerr.New("x", gerr.WithKind(gerr.KindCanceled)), 499, "client closed request", ""},
-		{"gerr internal", gerr.New("x", gerr.WithKind(gerr.KindInternal)), 500, "Internal Server Error", ""},
-		{"gerr no kind", gerr.New("secret"), 500, "Internal Server Error", ""},
+		{"err invalid", keelerr.New("secret detail", keelerr.WithKind(keelerr.KindInvalid), keelerr.WithCode("E1")), 400, "Bad Request", "E1"},
+		{"err not found", keelerr.New("x", keelerr.WithKind(keelerr.KindNotFound)), 404, "Not Found", ""},
+		{"err conflict", keelerr.New("x", keelerr.WithKind(keelerr.KindConflict)), 409, "Conflict", ""},
+		{"err permission", keelerr.New("x", keelerr.WithKind(keelerr.KindPermission)), 403, "Forbidden", ""},
+		{"err unavailable", keelerr.New("x", keelerr.WithKind(keelerr.KindUnavailable)), 503, "Service Unavailable", ""},
+		{"err timeout", keelerr.New("x", keelerr.WithKind(keelerr.KindTimeout)), 504, "Gateway Timeout", ""},
+		{"err canceled", keelerr.New("x", keelerr.WithKind(keelerr.KindCanceled)), 499, "client closed request", ""},
+		{"err internal", keelerr.New("x", keelerr.WithKind(keelerr.KindInternal)), 500, "Internal Server Error", ""},
+		{"err no kind", keelerr.New("secret"), 500, "Internal Server Error", ""},
 		{"deadline", fmt.Errorf("db: %w", context.DeadlineExceeded), 504, "Gateway Timeout", ""},
 		{"canceled", context.Canceled, 499, "client closed request", ""},
 		{"plain", errors.New("password=hunter2"), 500, "Internal Server Error", ""},
@@ -372,9 +372,9 @@ func TestGroupOptionsAndSnapshots(t *testing.T) {
 	}
 	routeMW := WithMiddleware(coreTrace("route", &trace))
 	for _, err := range []error{
-		child.Register(Raw(http.MethodGet, "/c", coreText("c"), routeMW)),
-		withed.Register(Raw(http.MethodGet, "/w", coreText("w"))),
-		parent.Register(Raw(http.MethodPost, "/body", coreReadAll())),
+		child.Register(Raw(stdhttp.MethodGet, "/c", coreText("c"), routeMW)),
+		withed.Register(Raw(stdhttp.MethodGet, "/w", coreText("w"))),
+		parent.Register(Raw(stdhttp.MethodPost, "/body", coreReadAll())),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -386,9 +386,9 @@ func TestGroupOptionsAndSnapshots(t *testing.T) {
 		status             int
 		trace              []string
 	}{
-		{http.MethodGet, "/api/v1/c", "", 200, []string{"global", "server-with", "parent", "child", "route"}},
-		{http.MethodGet, "/api/v1/w", "", 200, []string{"global", "server-with", "parent", "child-with"}},
-		{http.MethodPost, "/api/body", "12345", 413, []string{"global", "server-with", "parent", "parent-late"}},
+		{stdhttp.MethodGet, "/api/v1/c", "", 200, []string{"global", "server-with", "parent", "child", "route"}},
+		{stdhttp.MethodGet, "/api/v1/w", "", 200, []string{"global", "server-with", "parent", "child-with"}},
+		{stdhttp.MethodPost, "/api/body", "12345", 413, []string{"global", "server-with", "parent", "parent-late"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -444,11 +444,11 @@ func TestRequestAccessors(t *testing.T) {
 		checked = true
 		return "ok", nil
 	}
-	rec := coreServe(t, Get("/u/:id", h), http.MethodGet, "/u/7?f=1.5&f=2", "", "X-H", "h", "Cookie", "c=cv")
+	rec := coreServe(t, Get("/u/:id", h), stdhttp.MethodGet, "/u/7?f=1.5&f=2", "", "X-H", "h", "Cookie", "c=cv")
 	if rec.Code != 200 || !checked {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	r := &Request{Raw: httptest.NewRequest(http.MethodGet, "/?f=x", nil)}
+	r := &Request{Raw: httptest.NewRequest(stdhttp.MethodGet, "/?f=x", nil)}
 	if _, err := QueryValues(r, "f").Float64Slice(); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("Float64Slice bad err = %v", err)
 	}
@@ -462,20 +462,20 @@ func TestResponseWriterFeatures(t *testing.T) {
 	if resp.Unwrap() != rec {
 		t.Fatal("Unwrap mismatch")
 	}
-	if resp.StatusCode() != http.StatusOK {
+	if resp.StatusCode() != stdhttp.StatusOK {
 		t.Error("default status should be 200")
 	}
 	resp.Flush()
-	if !rec.Flushed || !resp.Written() || rec.Code != http.StatusOK {
+	if !rec.Flushed || !resp.Written() || rec.Code != stdhttp.StatusOK {
 		t.Errorf("flushed=%v written=%v code=%d", rec.Flushed, resp.Written(), rec.Code)
 	}
-	if err := http.NewResponseController(resp).Flush(); err != nil {
+	if err := stdhttp.NewResponseController(resp).Flush(); err != nil {
 		t.Errorf("ResponseController.Flush = %v", err)
 	}
 
-	type plainWriter struct{ http.ResponseWriter }
+	type plainWriter struct{ stdhttp.ResponseWriter }
 	resp2 := &Response{Writer: plainWriter{httptest.NewRecorder()}}
-	if err := resp2.FlushError(); !errors.Is(err, http.ErrNotSupported) {
+	if err := resp2.FlushError(); !errors.Is(err, stdhttp.ErrNotSupported) {
 		t.Errorf("FlushError = %v, want ErrNotSupported", err)
 	}
 }
@@ -483,7 +483,7 @@ func TestResponseWriterFeatures(t *testing.T) {
 // TestStrictPathOption 测试 WithStrictPath 拒绝空段而默认放行。
 // TestStrictPathOption tests WithStrictPath rejects empty segments while the default allows them.
 func TestStrictPathOption(t *testing.T) {
-	route := Raw(http.MethodGet, "/a/*rest", coreText("ok"))
+	route := Raw(stdhttp.MethodGet, "/a/*rest", coreText("ok"))
 	lenient := coreNewServer(t, nil, route)
 	strict := coreNewServer(t, []ServerOption{WithStrictPath()}, route)
 	for _, tt := range []struct {
@@ -496,7 +496,7 @@ func TestStrictPathOption(t *testing.T) {
 		{strict, "/a/b/", 200},
 		{lenient, "/a/./b", 400},
 	} {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req := httptest.NewRequest(stdhttp.MethodGet, "/", nil)
 		req.URL.Path = tt.path
 		rec := httptest.NewRecorder()
 		tt.s.ServeHTTP(rec, req)
@@ -569,7 +569,7 @@ func TestPathHelpers(t *testing.T) {
 		}
 	}
 
-	if err := NewServer().Register(Raw(http.MethodGet, "/f/{p...}", coreText("x"))); err != nil {
+	if err := NewServer().Register(Raw(stdhttp.MethodGet, "/f/{p...}", coreText("x"))); err != nil {
 		t.Errorf("template route rejected: %v", err)
 	}
 }
@@ -582,10 +582,10 @@ func TestStaticWithServer(t *testing.T) {
 	if err := s.Register(Static("/assets", fsys)...); err != nil {
 		t.Fatal(err)
 	}
-	if rec := coreDo(s, http.MethodGet, "/assets/a.txt", ""); rec.Code != 200 || rec.Body.String() != "A" {
+	if rec := coreDo(s, stdhttp.MethodGet, "/assets/a.txt", ""); rec.Code != 200 || rec.Body.String() != "A" {
 		t.Errorf("static: %d %q", rec.Code, rec.Body.String())
 	}
-	if rec := coreDo(s, http.MethodGet, "/assets/missing", ""); rec.Code != 404 || coreErrBody(t, rec).Status != 404 {
+	if rec := coreDo(s, stdhttp.MethodGet, "/assets/missing", ""); rec.Code != 404 || coreErrBody(t, rec).Status != 404 {
 		t.Errorf("missing: %d %q", rec.Code, rec.Body.String())
 	}
 }

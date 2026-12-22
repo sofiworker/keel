@@ -1,11 +1,11 @@
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly || windows || aix || solaris
 
-package gnet
+package net
 
 import (
 	"context"
 	"io"
-	"net"
+	stdnet "net"
 	"sync"
 	"testing"
 	"time"
@@ -30,8 +30,8 @@ func (benchEchoHandler) OnTraffic(c Conn) Action {
 	return ActionNone
 }
 
-// startBenchEcho 启动 gnet 回显服务器并等待就绪。
-func startBenchEcho(b *testing.B, opts ...ServerOption) (*Server, net.Conn) {
+// startBenchEcho 启动 net 回显服务器并等待就绪。
+func startBenchEcho(b *testing.B, opts ...ServerOption) (*Server, stdnet.Conn) {
 	b.Helper()
 	s := New(benchEchoHandler{}, opts...)
 	errc := make(chan error, 1)
@@ -39,7 +39,7 @@ func startBenchEcho(b *testing.B, opts ...ServerOption) (*Server, net.Conn) {
 	for s.Addr() == nil {
 		time.Sleep(time.Millisecond)
 	}
-	conn, err := net.Dial("tcp", s.Addr().String())
+	conn, err := stdnet.Dial("tcp", s.Addr().String())
 	if err != nil {
 		b.Fatalf("dial: %v", err)
 	}
@@ -54,7 +54,7 @@ func startBenchEcho(b *testing.B, opts ...ServerOption) (*Server, net.Conn) {
 }
 
 // echoRoundTrip 完成一次写读往返。
-func echoRoundTrip(b *testing.B, conn net.Conn, payload []byte) {
+func echoRoundTrip(b *testing.B, conn stdnet.Conn, payload []byte) {
 	b.Helper()
 	if _, err := conn.Write(payload); err != nil {
 		b.Fatalf("write: %v", err)
@@ -65,11 +65,11 @@ func echoRoundTrip(b *testing.B, conn net.Conn, payload []byte) {
 	}
 }
 
-// BenchmarkGNetEcho 基准 gnet reactor 回显（默认阻塞引擎）。
+// BenchmarkGNetEcho 基准 net reactor 回显（默认阻塞引擎）。
 // 注意：虚拟化环境下内核线程唤醒可达数十 µs，阻塞引擎的往返延迟会被
 // 环境放大；真实硬件上唤醒为 µs 级。对照见 BenchmarkGNetEchoBusy。
 //
-// BenchmarkGNetEcho benchmarks gnet reactor echo with the default blocking
+// BenchmarkGNetEcho benchmarks net reactor echo with the default blocking
 // engine. Note: under virtualization kernel thread wakeups can cost tens of
 // µs and inflate round trips; real hardware wakes in µs. See
 // BenchmarkGNetEchoBusy for comparison.
@@ -104,7 +104,7 @@ func BenchmarkGNetEchoBusy(b *testing.B) {
 
 // BenchmarkStdNetEcho 基准标准库 net 回显（goroutine-per-conn + io.Copy）。
 func BenchmarkStdNetEcho(b *testing.B) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		b.Fatalf("listen: %v", err)
 	}
@@ -127,7 +127,7 @@ func BenchmarkStdNetEcho(b *testing.B) {
 			}()
 		}
 	}()
-	conn, err := net.Dial("tcp", ln.Addr().String())
+	conn, err := stdnet.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		b.Fatalf("dial: %v", err)
 	}

@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bufio"
@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"strings"
 )
 
@@ -31,9 +31,9 @@ type decConfig struct {
 // DecompressOption configures Decompress.
 type DecompressOption func(*decConfig)
 
-// WithDecompressMaxBytes 设置解压后字节数上限；<= 0 回退为默认值。超限时读取返回 *http.MaxBytesError（413）。
+// WithDecompressMaxBytes 设置解压后字节数上限；<= 0 回退为默认值。超限时读取返回 *stdhttp.MaxBytesError（413）。
 // WithDecompressMaxBytes sets the cap on decompressed bytes; <= 0 falls back to the default.
-// Reads beyond it return *http.MaxBytesError (413).
+// Reads beyond it return *stdhttp.MaxBytesError (413).
 func WithDecompressMaxBytes(n int64) DecompressOption {
 	return func(c *decConfig) { c.maxBytes = n }
 }
@@ -46,8 +46,7 @@ func WithDecompressMaxBytes(n int64) DecompressOption {
 // 解压是惰性的（首次读取时才开始），损坏的流在读取时返回包装 ErrInvalidInput 的错误（400），
 // 底层读取错误（含上游 MaxBytesReader 的超限）原样透传。
 //
-// 应作为全局中间件（Server.Use）使用：路由级 body 上限（limitBody）包在路由中间件外层，
-// 此时它限制的是压缩前的线上字节；解压后的体积由本中间件的 WithDecompressMaxBytes 防御解压炸弹。
+// 可全局或按路由挂载。WithBodyLimit 限制传输字节数，WithDecompressMaxBytes 限制解压后的字节数。
 //
 // Decompress returns middleware that transparently decompresses request bodies (gzip, x-gzip,
 // deflate as zlib, tolerating raw deflate).
@@ -60,9 +59,8 @@ func WithDecompressMaxBytes(n int64) DecompressOption {
 // ErrInvalidInput (400) on read, while underlying read errors (including an upstream
 // MaxBytesReader overrun) pass through unchanged.
 //
-// Use it as GLOBAL middleware (Server.Use): the route-level body limit wraps outside route
-// middleware and therefore bounds the compressed wire bytes; the decompressed size is bounded
-// by WithDecompressMaxBytes, which defends against decompression bombs.
+// With either global or route middleware, WithBodyLimit caps the encoded wire bytes
+// and WithDecompressMaxBytes separately caps the decoded bytes.
 func Decompress(opts ...DecompressOption) Middleware {
 	cfg := decConfig{maxBytes: DecompressDefaultMaxBytes}
 	for _, opt := range opts {
@@ -83,7 +81,7 @@ func Decompress(opts ...DecompressOption) Middleware {
 				resp.Header().Set("Accept-Encoding", "gzip, deflate")
 				return err
 			}
-			if len(layers) == 0 || r.Body == nil || r.Body == http.NoBody {
+			if len(layers) == 0 || r.Body == nil || r.Body == stdhttp.NoBody {
 				return next(ctx, req, resp)
 			}
 			r.Body = &decBody{src: r.Body, layers: layers, max: limit}
@@ -111,14 +109,14 @@ func decParseEncodings(values []string) ([]string, error) {
 				applied = append(applied, "deflate")
 			default:
 				return nil, HTTPError{
-					Status:  http.StatusUnsupportedMediaType,
+					Status:  stdhttp.StatusUnsupportedMediaType,
 					Message: "unsupported content encoding",
 				}
 			}
 		}
 	}
 	if len(applied) > decMaxLayers {
-		return nil, HTTPError{Status: http.StatusUnsupportedMediaType, Message: "too many content encodings"}
+		return nil, HTTPError{Status: stdhttp.StatusUnsupportedMediaType, Message: "too many content encodings"}
 	}
 	for i, j := 0, len(applied)-1; i < j; i, j = i+1, j-1 {
 		applied[i], applied[j] = applied[j], applied[i]
@@ -211,8 +209,8 @@ func (b *decBody) wrapErr(err error) error {
 	return fmt.Errorf("%w: corrupt compressed body: %v", ErrInvalidInput, err)
 }
 
-// Read 实现 io.Reader；解压后超过上限返回 *http.MaxBytesError。
-// Read implements io.Reader; exceeding the decompressed cap returns *http.MaxBytesError.
+// Read 实现 io.Reader；解压后超过上限返回 *stdhttp.MaxBytesError。
+// Read implements io.Reader; exceeding the decompressed cap returns *stdhttp.MaxBytesError.
 func (b *decBody) Read(p []byte) (int, error) {
 	if b.err != nil {
 		return 0, b.err
@@ -237,7 +235,7 @@ func (b *decBody) Read(p []byte) (int, error) {
 	n, err := b.rd.Read(p)
 	if over := b.n + int64(n) - b.max; over > 0 {
 		b.n = b.max
-		b.err = &http.MaxBytesError{Limit: b.max}
+		b.err = &stdhttp.MaxBytesError{Limit: b.max}
 		// Do not return a partial decoded value together with the limit error.
 		// Decoders may otherwise consume the error and report a misleading syntax
 		// error, losing the 413 classification.

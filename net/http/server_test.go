@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -66,7 +66,7 @@ func TestServerRegister(t *testing.T) {
 	}
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	}
@@ -78,7 +78,7 @@ func TestServerRegister(t *testing.T) {
 
 	// 验证路由已注册
 	// Verify route is registered
-	h, _, _ := s.router.match(http.MethodGet, "/test")
+	h, _, _ := s.router.match(stdhttp.MethodGet, "/test")
 	if h == nil {
 		t.Error("route not registered")
 	}
@@ -94,7 +94,7 @@ func TestServerRegisterDuplicate(t *testing.T) {
 	}
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	}
@@ -124,7 +124,7 @@ func TestServerRegisterAfterStart(t *testing.T) {
 	}
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	}
@@ -132,7 +132,7 @@ func TestServerRegisterAfterStart(t *testing.T) {
 	// 启动服务器（通过 ServeHTTP）
 	// Start server (via ServeHTTP)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/notfound", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/notfound", nil)
 	s.ServeHTTP(w, r)
 
 	// 启动后注册应失败
@@ -171,7 +171,7 @@ func TestServerServeHTTP(t *testing.T) {
 	}
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/hello",
 		compiledHandler: handler,
 	}
@@ -182,10 +182,10 @@ func TestServerServeHTTP(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/hello", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/hello", nil)
 	s.ServeHTTP(w, r)
 
-	if w.Code != http.StatusOK {
+	if w.Code != stdhttp.StatusOK {
 		t.Errorf("expected status 200, got %d", w.Code)
 	}
 	if w.Body.String() != "Hello" {
@@ -199,10 +199,10 @@ func TestServerServeHTTP404(t *testing.T) {
 	s := NewServer()
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/notfound", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/notfound", nil)
 	s.ServeHTTP(w, r)
 
-	if w.Code != http.StatusNotFound {
+	if w.Code != stdhttp.StatusNotFound {
 		t.Errorf("expected status 404, got %d", w.Code)
 	}
 }
@@ -241,7 +241,7 @@ func TestMiddlewareExecution(t *testing.T) {
 	s.Use(middleware1, middleware2)
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/test",
 		compiledHandler: handler,
 	}
@@ -252,7 +252,7 @@ func TestMiddlewareExecution(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/test", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/test", nil)
 	s.ServeHTTP(w, r)
 
 	// 期望顺序：1 -> 2 -> 99 -> 3 -> 4
@@ -278,7 +278,7 @@ func TestErrorHandling(t *testing.T) {
 	}
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/error",
 		compiledHandler: handler,
 	}
@@ -289,10 +289,10 @@ func TestErrorHandling(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/error", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/error", nil)
 	s.ServeHTTP(w, r)
 
-	if w.Code != http.StatusInternalServerError {
+	if w.Code != stdhttp.StatusInternalServerError {
 		t.Errorf("expected status 500, got %d", w.Code)
 	}
 }
@@ -307,7 +307,7 @@ func TestHTTPError(t *testing.T) {
 	}
 
 	route := Route{
-		Method:          http.MethodGet,
+		Method:          stdhttp.MethodGet,
 		Path:            "/bad",
 		compiledHandler: handler,
 	}
@@ -318,10 +318,10 @@ func TestHTTPError(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/bad", nil)
+	r := httptest.NewRequest(stdhttp.MethodGet, "/bad", nil)
 	s.ServeHTTP(w, r)
 
-	if w.Code != http.StatusBadRequest {
+	if w.Code != stdhttp.StatusBadRequest {
 		t.Errorf("expected status 400, got %d", w.Code)
 	}
 	if w.Body.String() != `{"error":"invalid input","status":400}` {

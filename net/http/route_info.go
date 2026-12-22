@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"reflect"
@@ -42,7 +42,11 @@ type RouteInfo struct {
 	Kind       RouteKind
 	BodyType   reflect.Type
 	ResultType reflect.Type
-	Doc        RouteDoc
+	// 显式编解码器的媒体类型。空切片表示使用默认的 JSON 或 Reply 行为。
+	// Media types of explicit codecs. Empty means default JSON or Reply handling.
+	RequestMediaTypes  []string
+	ResponseMediaTypes []string
+	Doc                RouteDoc
 }
 
 // routeMeta 是构造期记录的类型信息。
@@ -111,6 +115,8 @@ func (s *Server) Routes() []RouteInfo {
 	s.mu.Unlock()
 	for i := range out {
 		out[i].Doc.Tags = append([]string(nil), out[i].Doc.Tags...)
+		out[i].RequestMediaTypes = append([]string(nil), out[i].RequestMediaTypes...)
+		out[i].ResponseMediaTypes = append([]string(nil), out[i].ResponseMediaTypes...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Path != out[j].Path {

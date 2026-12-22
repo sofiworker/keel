@@ -6,7 +6,7 @@
 
 Poller provides readiness and completion engines, a ring buffer and a timing wheel.
 It depends only on the standard library and `golang.org/x/sys`. Use it directly
-or supply an engine to the [TCP reactor](networking.md) with `gnet.WithEngine`.
+or supply an engine to the [TCP reactor](networking.md) with `net.WithEngine`.
 
 ## Engines
 

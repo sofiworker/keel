@@ -18,13 +18,13 @@ import (
     stdhttp "net/http"
     "net/http/httptest"
 
-    keelhttp "github.com/sofiworker/keel/net/http"
+    http "github.com/sofiworker/keel/net/http"
 )
 
 func main() {
-    server := keelhttp.NewServer()
-    route := keelhttp.Raw(stdhttp.MethodGet, "/hello",
-        func(_ context.Context, _ *keelhttp.Request, response *keelhttp.Response) error {
+    server := http.NewServer()
+    route := http.Raw(stdhttp.MethodGet, "/hello",
+        func(_ context.Context, _ *http.Request, response *http.Response) error {
             _, err := response.Write([]byte("hello"))
             return err
         })
@@ -73,7 +73,7 @@ func main() {
 }
 ```
 
-输出 `hello`。显式别名 `cache` 可以与当前 `package gcache` 声明配合使用。
+输出 `hello`。显式别名 `cache` 可以与当前 `package cache` 声明配合使用。
 后端契约与本地缓存见[缓存说明](cache.md)。
 
 ## 组合与资源归属

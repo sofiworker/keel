@@ -1,8 +1,8 @@
 // Copyright 2013 Julien Schmidt. All rights reserved.
-// Adapted from httprouter/gin implementation for ghttp v3
+// Adapted from httprouter/gin implementation for http v3
 // Use of this source code is governed by a BSD-style license.
 
-package ghttp
+package http
 
 import (
 	"testing"

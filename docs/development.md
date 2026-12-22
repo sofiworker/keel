@@ -25,7 +25,7 @@ Documented defaults describe the current implementation, not a frozen contract.
 ```text
 agent/                     Model/tool execution, sessions, context and sandbox
 cache/, config/, log/       Application utilities
-compress/, crypt/, gerr/     Data and error helpers
+compress/, crypt/, err/     Data and error helpers
 net/                        TCP reactor, streams, gateway, capture, packets and host interfaces
 net/poller/, net/resolver/   Event engines, buffers, timers and DNS
 net/http/                   Server, client, wire format and HTTP telemetry

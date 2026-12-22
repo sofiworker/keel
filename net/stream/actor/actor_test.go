@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net"
+	keelnet "github.com/sofiworker/keel/net"
 )
 
 // echoHandler 是回显处理器，记录消息与关闭。
@@ -48,7 +48,7 @@ func (h *echoHandler) closeCount() int {
 // spawnEchoWorker 启动回显 worker 并返回客户端连接。
 func spawnEchoWorker(t *testing.T) (net.Conn, *echoHandler, *Worker) {
 	t.Helper()
-	ln, err := gnet.Listen("127.0.0.1:0")
+	ln, err := keelnet.Listen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func spawnEchoWorker(t *testing.T) (net.Conn, *echoHandler, *Worker) {
 	t.Cleanup(func() { _ = client.Close() })
 
 	h := &echoHandler{}
-	w := SpawnWorker((<-accCh).(gnet.Conn), h, 32)
+	w := SpawnWorker((<-accCh).(keelnet.Conn), h, 32)
 	t.Cleanup(w.Stop)
 	return client, h, w
 }
@@ -154,7 +154,7 @@ func TestWorkerRemoteClose(t *testing.T) {
 
 // TestWorkerConcurrent 覆盖多个 worker 并发独立处理。
 func TestWorkerConcurrent(t *testing.T) {
-	ln, err := gnet.Listen("127.0.0.1:0")
+	ln, err := keelnet.Listen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestWorkerConcurrent(t *testing.T) {
 			if err != nil {
 				return
 			}
-			SpawnWorker(c.(gnet.Conn), &echoHandler{}, 32)
+			SpawnWorker(c.(keelnet.Conn), &echoHandler{}, 32)
 		}
 	}()
 

@@ -7,9 +7,9 @@ import (
 	"github.com/sofiworker/keel/net/http/wire"
 )
 
-// StatusCoder 是携带 HTTP 状态码的错误契约，与 wire.StatusCoder 及 ghttp.StatusCoder 是同一类型。
+// StatusCoder 是携带 HTTP 状态码的错误契约，与 wire.StatusCoder 及 http.StatusCoder 是同一类型。
 // StatusCoder is the contract for errors carrying an HTTP status; it is the same type as
-// wire.StatusCoder and ghttp.StatusCoder.
+// wire.StatusCoder and http.StatusCoder.
 type StatusCoder = wire.StatusCoder
 
 // 编译期断言 *Error 满足状态码契约。
@@ -31,25 +31,25 @@ var (
 	// ErrUnexpectedStatus marks "a response arrived whose status is not in the accepted
 	// set". It is *Error's category marker, so callers can branch without a type
 	// assertion.
-	ErrUnexpectedStatus = errors.New("ghttp/client: unexpected HTTP status")
+	ErrUnexpectedStatus = errors.New("http/client: unexpected HTTP status")
 
 	// ErrNoBaseURL 表示既没给 WithBaseURL，也没给绝对 URL。
 	// ErrNoBaseURL means neither WithBaseURL nor an absolute URL was provided.
-	ErrNoBaseURL = errors.New("ghttp/client: base URL is empty")
+	ErrNoBaseURL = errors.New("http/client: base URL is empty")
 
 	// ErrBodyTooLarge 表示响应体超过 WithResponseBodyLimit 设定的上限。它是刻意的安全默认：
 	// 服务端被劫持或配置错误时返回的巨型错误页不应该把调用方内存打爆。
 	// ErrBodyTooLarge means the response body exceeded WithResponseBodyLimit. It is a
 	// deliberate safe default: a huge error page from a compromised or misconfigured
 	// server must not blow up the caller's memory.
-	ErrBodyTooLarge = errors.New("ghttp/client: response body exceeds limit")
+	ErrBodyTooLarge = errors.New("http/client: response body exceeds limit")
 
 	// ErrBodyNotReplayable 表示"请求体无法重放，因此拒绝重试"。它发生在发出第一次请求
 	// 【之前】，而不是在产生副作用之后——这是对调用方最友好的失败时机。
 	// ErrBodyNotReplayable means "the request body cannot be replayed, so retrying is
 	// refused". It happens BEFORE the first attempt, not after a real side effect —
 	// the most caller-friendly failure point.
-	ErrBodyNotReplayable = errors.New("ghttp/client: request body cannot be replayed for retry")
+	ErrBodyNotReplayable = errors.New("http/client: request body cannot be replayed for retry")
 
 	// ErrStreamConsumed 表示响应以流式模式打开后，又尝试把 body 读进内存（Bytes/String/Decode）。
 	// 流式与内存是互斥的两种模式，混用必须报错而不是静默读一个已被消费的流。
@@ -57,30 +57,30 @@ var (
 	// then read into memory (Bytes/String/Decode). The two modes are mutually
 	// exclusive; mixing them must fail loudly instead of silently reading a consumed
 	// stream.
-	ErrStreamConsumed = errors.New("ghttp/client: response is in stream mode")
+	ErrStreamConsumed = errors.New("http/client: response is in stream mode")
 
 	// ErrNoCodec 表示响应 Content-Type 没有对应的解码器，或请求体类型无从推断编码。
 	// ErrNoCodec means no decoder is registered for the response Content-Type, or the
 	// request body's encoding cannot be inferred.
-	ErrNoCodec = errors.New("ghttp/client: no codec for content type")
+	ErrNoCodec = errors.New("http/client: no codec for content type")
 
 	// ErrDecode 标记"响应体解码失败"（格式错误、截断、尾随内容）。底层错误经 %w 保留，
 	// 可 errors.As 出 *json.SyntaxError 等具体类型。
 	// ErrDecode marks a response-body decode failure (bad syntax, truncation, trailing
 	// content). The cause is preserved via %w, so errors.As can extract concrete types
 	// such as *json.SyntaxError.
-	ErrDecode = errors.New("ghttp/client: response decode failed")
+	ErrDecode = errors.New("http/client: response decode failed")
 )
 
 // Error 是一次失败请求的统一错误。传输层失败时 StatusCode 为 0；HTTP 状态失败时
 // StatusCode 非 0 且 Response 非 nil。
 //
-// 它实现 wire.StatusCoder（即 ghttp.StatusCoder 与本包的 StatusCoder），因此按状态码
+// 它实现 wire.StatusCoder（即 http.StatusCoder 与本包的 StatusCoder），因此按状态码
 // 分支的代码（如 wire.StatusOf）在 server 与 client 两侧原样可用。
 // Error is the unified error for a failed request. On a transport failure StatusCode
 // is 0; on an HTTP status failure StatusCode is non-zero and Response is non-nil.
 //
-// It implements wire.StatusCoder (i.e. ghttp.StatusCoder and this package's
+// It implements wire.StatusCoder (i.e. http.StatusCoder and this package's
 // StatusCoder), so status-based branching (such as wire.StatusOf) works unchanged on
 // both the server and the client.
 type Error struct {
@@ -116,7 +116,7 @@ type Error struct {
 // Error renders a one-line description with method, URL, status and attempt count.
 func (e *Error) Error() string {
 	var b []byte
-	b = append(b, "ghttp/client: "...)
+	b = append(b, "http/client: "...)
 	if e.Op != "" {
 		b = append(b, e.Op...)
 		b = append(b, ' ')

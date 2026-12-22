@@ -1,12 +1,12 @@
-// Package gcache 提供进程内缓存实现，以及一组与具体后端无关的缓存契约和工具函数。
-// Package gcache provides an in-process cache plus backend-agnostic cache contracts and helpers.
+// Package cache 提供进程内缓存实现，以及一组与具体后端无关的缓存契约和工具函数。
+// Package cache provides an in-process cache plus backend-agnostic cache contracts and helpers.
 //
 // 本包不 import 任何客户端库，也不识别具体后端。远端缓存由用户实现下面的接口后传入，
-// 依赖方向永远是「用户代码 → gcache」，因此只用内存缓存的程序不会链入任何网络栈。
+// 依赖方向永远是「用户代码 → cache」，因此只用内存缓存的程序不会链入任何网络栈。
 // It imports no client library and recognises no concrete backend. Remote caches are injected by
-// users implementing the interfaces below, so the dependency direction is always user code → gcache
+// users implementing the interfaces below, so the dependency direction is always user code → cache
 // and a memory-only program links in no networking stack.
-package gcache
+package cache
 
 import (
 	"context"
@@ -18,16 +18,16 @@ var (
 	// ErrCacheMiss 表示键不存在或已过期。注入方需要把后端的「未命中」错误翻译成它。
 	// ErrCacheMiss reports an absent or expired key; the injecting side translates the
 	// backend's own miss error into it.
-	ErrCacheMiss = errors.New("gcache: cache miss")
+	ErrCacheMiss = errors.New("cache: cache miss")
 
 	// ErrNilLoader 表示未命中时调用方没有提供 loader。
 	// ErrNilLoader reports that the caller supplied no loader for a miss.
-	ErrNilLoader = errors.New("gcache: loader is nil")
+	ErrNilLoader = errors.New("cache: loader is nil")
 
 	// ErrNotImplemented 表示注入的实现缺少该操作，例如 Funcs 的对应字段为 nil。
 	// ErrNotImplemented reports that the injected implementation lacks the operation,
 	// e.g. a nil field in Funcs.
-	ErrNotImplemented = errors.New("gcache: operation not implemented")
+	ErrNotImplemented = errors.New("cache: operation not implemented")
 )
 
 // Getter 读取一个键；未命中必须返回 ErrCacheMiss。

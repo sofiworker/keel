@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -22,7 +22,7 @@ func healthServer(t *testing.T, h *Health) *Server {
 
 func healthGet(s *Server, p string) (*httptest.ResponseRecorder, HealthReport) {
 	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+	s.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, p, nil))
 	var rep HealthReport
 	_ = json.Unmarshal(rec.Body.Bytes(), &rep)
 	return rec, rep
@@ -140,5 +140,19 @@ func TestHealthOptionsIgnoreInvalid(t *testing.T) {
 	h.AddCheck("nil", nil)
 	if len(h.checks) != 0 {
 		t.Error("nil check registered")
+	}
+}
+
+func TestHealthReplacesDuplicateCheck(t *testing.T) {
+	h := NewHealth()
+	h.AddCheck("db", func(context.Context) error {
+		t.Error("superseded check ran")
+		return errors.New("offline")
+	})
+	h.AddCheck("db", func(context.Context) error { return nil })
+	h.AddCheck("db", nil)
+	report, ok := h.Check(t.Context())
+	if !ok || report.Status != HealthStatusOK || len(report.Checks) != 1 || report.Checks["db"] != HealthStatusOK {
+		t.Fatalf("ready = %v, report = %+v", ok, report)
 	}
 }

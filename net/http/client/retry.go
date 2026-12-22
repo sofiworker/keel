@@ -15,10 +15,10 @@ import (
 )
 
 // 本文件实现 HTTP 重试：判定条件与"请求体能否重放"留在本包（HTTP 专属），退避算法复用
-// 基础契约层的 gretry（依赖策略要求公共概念只实现一次）。
+// 基础契约层的 retry（依赖策略要求公共概念只实现一次）。
 // This file implements HTTP retries: the decision conditions and "can the body be
 // replayed" stay here (HTTP-specific), while the backoff algorithm is reused from the
-// base-contract layer's gretry (the dependency policy requires one implementation of a
+// base-contract layer's retry (the dependency policy requires one implementation of a
 // shared concept).
 
 // RetryPolicy 描述一次重试策略。零值表示不重试。
@@ -33,13 +33,13 @@ type RetryPolicy struct {
 	// (see RetryPolicy.shouldRetry).
 	ShouldRetry func(resp *Response, err error) bool
 
-	// RetryDelay / MaxDelay / Strategy / Jitter / JitterFactor 透传给 gretry.NextDelay。
+	// RetryDelay / MaxDelay / Strategy / Jitter / JitterFactor 透传给 retry.NextDelay。
 	// RetryDelay / MaxDelay / Strategy / Jitter / JitterFactor are passed through to
-	// gretry.NextDelay.
+	// retry.NextDelay.
 	RetryDelay   time.Duration
 	MaxDelay     time.Duration
-	Strategy     gretry.RetryStrategy
-	Jitter       gretry.JitterType
+	Strategy     retry.RetryStrategy
+	Jitter       retry.JitterType
 	JitterFactor float64
 
 	// RespectRetryAfter 让服务端的 Retry-After（秒数或 HTTP-date）优先于本地退避。
@@ -82,11 +82,11 @@ func (c *Client) retryPolicyOf(r *Request) RetryPolicy {
 	return c.retry
 }
 
-// gretryOptions 把本策略翻译成 gretry 的选项，仅取退避相关字段（判定逻辑留在本包）。
-// gretryOptions translates this policy into gretry options, taking only the backoff
+// retryOptions 把本策略翻译成 retry 的选项，仅取退避相关字段（判定逻辑留在本包）。
+// retryOptions translates this policy into retry options, taking only the backoff
 // fields (the decision logic stays here).
-func (p RetryPolicy) gretryOptions() gretry.ErrorHandlingOptions {
-	opts := gretry.DefaultErrorHandlingOptions
+func (p RetryPolicy) retryOptions() retry.ErrorHandlingOptions {
+	opts := retry.DefaultErrorHandlingOptions
 	opts.MaxRetries = p.MaxRetries
 	if p.RetryDelay > 0 {
 		opts.RetryDelay = p.RetryDelay
@@ -202,7 +202,7 @@ func resetBody(r *Request) error {
 		return ErrBodyNotReplayable
 	}
 	if _, err := s.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("ghttp/client: rewind request body: %w", err)
+		return fmt.Errorf("http/client: rewind request body: %w", err)
 	}
 	return nil
 }
@@ -248,7 +248,7 @@ func (c *Client) sendWithRetry(ctx context.Context, r *Request) (*Response, erro
 	if err := ensureReplayable(r); err != nil {
 		return nil, err
 	}
-	opts := policy.gretryOptions()
+	opts := policy.retryOptions()
 
 	var lastResp *Response
 	var lastErr error
@@ -256,7 +256,7 @@ func (c *Client) sendWithRetry(ctx context.Context, r *Request) (*Response, erro
 
 	for attempt := 0; attempt <= policy.MaxRetries; attempt++ {
 		if attempt > 0 {
-			delay := gretry.NextDelay(attempt-1, opts)
+			delay := retry.NextDelay(attempt-1, opts)
 			if policy.RespectRetryAfter {
 				if d, ok := retryAfter(lastResp); ok {
 					delay = d
@@ -265,7 +265,7 @@ func (c *Client) sendWithRetry(ctx context.Context, r *Request) (*Response, erro
 			if policy.OnRetry != nil {
 				policy.OnRetry(attempt, delay, lastResp, lastErr)
 			}
-			if werr := gretry.Wait(ctx, delay); werr != nil {
+			if werr := retry.Wait(ctx, delay); werr != nil {
 				return lastResp, werr
 			}
 			if rerr := resetBody(r); rerr != nil {
@@ -301,14 +301,14 @@ func (c *Client) attempt(ctx context.Context, r *Request) (*Response, error) {
 		return nil, err
 	}
 	if c.debug && c.logger != nil {
-		c.logger.Debugf("ghttp/client: --> %s %s", httpReq.Method, wire.LogToken(httpReq.URL.String()))
+		c.logger.Debugf("http/client: --> %s %s", httpReq.Method, wire.LogToken(httpReq.URL.String()))
 	}
 	start := time.Now()
 	raw, err := c.httpClient.Do(httpReq)
 	elapsed := time.Since(start)
 	if err != nil {
 		if c.debug && c.logger != nil {
-			c.logger.Debugf("ghttp/client: <-- error after %s: %v", elapsed, err)
+			c.logger.Debugf("http/client: <-- error after %s: %v", elapsed, err)
 		}
 		if raw != nil {
 			// CheckRedirect 失败时标准库已关闭 body，这里再关一次是幂等的安全网。
@@ -319,7 +319,7 @@ func (c *Client) attempt(ctx context.Context, r *Request) (*Response, error) {
 		return nil, err
 	}
 	if c.debug && c.logger != nil {
-		c.logger.Debugf("ghttp/client: <-- %s in %s", raw.Status, elapsed)
+		c.logger.Debugf("http/client: <-- %s in %s", raw.Status, elapsed)
 	}
 	resp, err := c.readResponse(r, raw, elapsed)
 	if tc != nil && resp != nil {

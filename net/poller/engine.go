@@ -17,11 +17,11 @@ import (
 // Engine-related errors.
 var (
 	// ErrNotSupported 表示当前平台不提供该后端。
-	ErrNotSupported = errors.New("gpoller: not supported on this platform")
+	ErrNotSupported = errors.New("poller: not supported on this platform")
 	// ErrClosed 表示引擎已关闭，不再接受注册。
-	ErrClosed = errors.New("gpoller: engine closed")
+	ErrClosed = errors.New("poller: engine closed")
 	// ErrNotRegistered 表示 fd 尚未注册到引擎。
-	ErrNotRegistered = errors.New("gpoller: fd not registered")
+	ErrNotRegistered = errors.New("poller: fd not registered")
 )
 
 // Event 描述一次 fd 就绪事件。

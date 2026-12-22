@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/gerr"
+	keelerr "github.com/sofiworker/keel/err"
 )
 
 // r2Order 是带自校验方法（值接收者）的请求体。
@@ -102,7 +102,7 @@ func TestValidator(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path+tt.body, func(t *testing.T) {
-			rec := coreDo(s, http.MethodPost, tt.path, tt.body)
+			rec := coreDo(s, stdhttp.MethodPost, tt.path, tt.body)
 			if rec.Code != tt.status {
 				t.Fatalf("status = %d, want %d (%s)", rec.Code, tt.status, rec.Body.String())
 			}
@@ -161,8 +161,8 @@ func (l *r2Logger) get(level string) []string {
 // TestLoggerInjection tests WithLogger receives framework warnings and net/http errors.
 func TestLoggerInjection(t *testing.T) {
 	l := &r2Logger{}
-	s := coreNewServer(t, []ServerOption{WithLogger(l)}, Raw(http.MethodGet, "/", coreText("ok")))
-	coreDo(s, http.MethodGet, "/", "")
+	s := coreNewServer(t, []ServerOption{WithLogger(l)}, Raw(stdhttp.MethodGet, "/", coreText("ok")))
+	coreDo(s, stdhttp.MethodGet, "/", "")
 	s.Use(AccessLog())
 	if w := l.get("warn"); len(w) != 1 || !strings.Contains(w[0], "Use called after") {
 		t.Fatalf("warn = %v", w)
@@ -228,16 +228,16 @@ func TestAccessLogLevelsAndColor(t *testing.T) {
 	s := NewServer()
 	s.Use(AccessLogWithConfig(AccessLogConfig{Logger: l, SkipPaths: []string{"/skip"}}))
 	if err := s.Register(
-		Raw(http.MethodGet, "/ok/:id", coreText("ok")),
-		Raw(http.MethodGet, "/skip", coreText("ok")),
-		Raw(http.MethodGet, "/bad", func(context.Context, *Request, *Response) error { return ErrInternalServerError }),
+		Raw(stdhttp.MethodGet, "/ok/:id", coreText("ok")),
+		Raw(stdhttp.MethodGet, "/skip", coreText("ok")),
+		Raw(stdhttp.MethodGet, "/bad", func(context.Context, *Request, *Response) error { return ErrInternalServerError }),
 	); err != nil {
 		t.Fatal(err)
 	}
-	coreDo(s, http.MethodGet, "/ok/1", "")
-	coreDo(s, http.MethodGet, "/missing", "")
-	coreDo(s, http.MethodGet, "/bad", "")
-	coreDo(s, http.MethodGet, "/skip", "")
+	coreDo(s, stdhttp.MethodGet, "/ok/1", "")
+	coreDo(s, stdhttp.MethodGet, "/missing", "")
+	coreDo(s, stdhttp.MethodGet, "/bad", "")
+	coreDo(s, stdhttp.MethodGet, "/skip", "")
 
 	if got := l.get("info"); len(got) != 1 || !strings.Contains(got[0], " 200 ") || strings.Contains(got[0], "\033") {
 		t.Errorf("info = %q", got)
@@ -256,8 +256,8 @@ func TestAccessLogLevelsAndColor(t *testing.T) {
 		routes = append(routes, p.Route)
 		return defaultAccessLogFormatter(p)
 	}}))
-	_ = s2.Register(Raw(http.MethodPost, "/u/:id", coreText("x")))
-	coreDo(s2, http.MethodPost, "/u/9", "")
+	_ = s2.Register(Raw(stdhttp.MethodPost, "/u/:id", coreText("x")))
+	coreDo(s2, stdhttp.MethodPost, "/u/9", "")
 	if !reflect.DeepEqual(routes, []string{"/u/:id"}) || !strings.Contains(buf.String(), "\033[") {
 		t.Errorf("routes=%v colored=%q", routes, buf.String())
 	}
@@ -286,10 +286,10 @@ func TestAccessLogLevelsAndColor(t *testing.T) {
 	_ = AccessLogWithLogger(l)
 }
 
-// TestGerrInterop 测试 HTTPError 与 gerr 的互转。
-// TestGerrInterop tests conversions between HTTPError and gerr.
+// TestGerrInterop 测试 HTTPError 与 err 的互转。
+// TestGerrInterop tests conversions between HTTPError and err.
 func TestGerrInterop(t *testing.T) {
-	ge := gerr.New("user missing", gerr.WithKind(gerr.KindNotFound), gerr.WithCode("U404"))
+	ge := keelerr.New("user missing", keelerr.WithKind(keelerr.KindNotFound), keelerr.WithCode("U404"))
 	he, ok := FromGerr(ge)
 	if !ok || he.Status != 404 || he.Message != "user missing" || !errors.Is(he, ge) {
 		t.Errorf("FromGerr = %+v %v", he, ok)
@@ -305,28 +305,28 @@ func TestGerrInterop(t *testing.T) {
 		t.Error("ToGerr(nil) should be nil")
 	}
 	if ToGerr(ge) != ge {
-		t.Error("existing gerr should be returned as-is")
+		t.Error("existing err should be returned as-is")
 	}
 	g := ToGerr(Forbidden("nope"))
-	if g.Kind != gerr.KindPermission || g.Code != "http_403" || g.Message != "nope" || g.Meta["http_status"] != 403 {
+	if g.Kind != keelerr.KindPermission || g.Code != "http_403" || g.Message != "nope" || g.Meta["http_status"] != 403 {
 		t.Errorf("ToGerr = %+v", g)
 	}
-	if g := ToGerr(errors.New("x")); g.Kind != gerr.KindInternal || g.Message != "Internal Server Error" {
+	if g := ToGerr(errors.New("x")); g.Kind != keelerr.KindInternal || g.Message != "Internal Server Error" {
 		t.Errorf("ToGerr(plain) = %+v", g)
 	}
 
-	kinds := map[int]gerr.Kind{
-		404: gerr.KindNotFound, 410: gerr.KindNotFound, 409: gerr.KindConflict, 412: gerr.KindConflict,
-		401: gerr.KindPermission, 403: gerr.KindPermission, 503: gerr.KindUnavailable, 429: gerr.KindUnavailable,
-		502: gerr.KindUnavailable, 504: gerr.KindTimeout, 408: gerr.KindTimeout, 499: gerr.KindCanceled,
-		400: gerr.KindInvalid, 422: gerr.KindInvalid, 500: gerr.KindInternal, 200: gerr.KindUnknown,
+	kinds := map[int]keelerr.Kind{
+		404: keelerr.KindNotFound, 410: keelerr.KindNotFound, 409: keelerr.KindConflict, 412: keelerr.KindConflict,
+		401: keelerr.KindPermission, 403: keelerr.KindPermission, 503: keelerr.KindUnavailable, 429: keelerr.KindUnavailable,
+		502: keelerr.KindUnavailable, 504: keelerr.KindTimeout, 408: keelerr.KindTimeout, 499: keelerr.KindCanceled,
+		400: keelerr.KindInvalid, 422: keelerr.KindInvalid, 500: keelerr.KindInternal, 200: keelerr.KindUnknown,
 	}
 	for status, want := range kinds {
 		if got := KindFromStatus(status); got != want {
 			t.Errorf("KindFromStatus(%d) = %q, want %q", status, got, want)
 		}
 	}
-	if GerrStatus(gerr.KindConflict) != 409 {
+	if GerrStatus(keelerr.KindConflict) != 409 {
 		t.Error("GerrStatus mismatch")
 	}
 }
@@ -335,8 +335,8 @@ func TestGerrInterop(t *testing.T) {
 // TestRedirectFixedPath tests fixed-path redirects.
 func TestRedirectFixedPath(t *testing.T) {
 	routes := []Route{
-		Raw(http.MethodGet, "/Users/:id", coreText("u")),
-		Raw(http.MethodPost, "/Items", coreText("i")),
+		Raw(stdhttp.MethodGet, "/Users/:id", coreText("u")),
+		Raw(stdhttp.MethodPost, "/Items", coreText("i")),
 	}
 	on := coreNewServer(t, []ServerOption{WithRedirectFixedPath()}, routes...)
 	off := coreNewServer(t, nil, routes...)
@@ -347,12 +347,12 @@ func TestRedirectFixedPath(t *testing.T) {
 		status         int
 		location       string
 	}{
-		{on, http.MethodGet, "/users/7", 301, "/Users/7"},
-		{on, http.MethodGet, "/users//7?x=1", 301, "/Users/7?x=1"},
-		{on, http.MethodHead, "/USERS/7", 301, "/Users/7"},
-		{on, http.MethodPost, "/items", 308, "/Items"},
-		{on, http.MethodGet, "/nothing", 404, ""},
-		{off, http.MethodGet, "/users/7", 404, ""},
+		{on, stdhttp.MethodGet, "/users/7", 301, "/Users/7"},
+		{on, stdhttp.MethodGet, "/users//7?x=1", 301, "/Users/7?x=1"},
+		{on, stdhttp.MethodHead, "/USERS/7", 301, "/Users/7"},
+		{on, stdhttp.MethodPost, "/items", 308, "/Items"},
+		{on, stdhttp.MethodGet, "/nothing", 404, ""},
+		{off, stdhttp.MethodGet, "/users/7", 404, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
@@ -368,7 +368,7 @@ func TestRedirectFixedPath(t *testing.T) {
 			t.Errorf("safeRedirectPath(%q) != %v", p, want)
 		}
 	}
-	if _, ok := newRouter().fixedPath(http.MethodGet, "/x"); ok {
+	if _, ok := newRouter().fixedPath(stdhttp.MethodGet, "/x"); ok {
 		t.Error("empty router should not fix")
 	}
 }
@@ -394,10 +394,10 @@ func TestOnShutdown(t *testing.T) {
 	}
 }
 
-// TestProtocolOptions 测试协议选项传入底层 http.Server。
-// TestProtocolOptions tests protocol options reach the underlying http.Server.
+// TestProtocolOptions 测试协议选项传入底层 stdhttp.Server。
+// TestProtocolOptions tests protocol options reach the underlying stdhttp.Server.
 func TestProtocolOptions(t *testing.T) {
-	h2 := &http.HTTP2Config{MaxConcurrentStreams: 7}
+	h2 := &stdhttp.HTTP2Config{MaxConcurrentStreams: 7}
 	s := NewServer(WithH2C(), WithHTTP2Config(h2))
 	hs, err := s.prepareHTTPServer("127.0.0.1:0", false)
 	if err != nil {
@@ -406,7 +406,7 @@ func TestProtocolOptions(t *testing.T) {
 	if hs.Protocols == nil || !hs.Protocols.UnencryptedHTTP2() || !hs.Protocols.HTTP1() || hs.HTTP2 != h2 {
 		t.Errorf("protocols = %v http2 = %v", hs.Protocols, hs.HTTP2)
 	}
-	p := new(http.Protocols)
+	p := new(stdhttp.Protocols)
 	p.SetHTTP1(true)
 	s2 := NewServer(WithProtocols(p))
 	hs2, _ := s2.prepareHTTPServer("", false)
@@ -424,9 +424,9 @@ func TestRoutesInfo(t *testing.T) {
 	if err := g.Register(
 		Post("/users/{id}", func(context.Context, RequestOf[r2Order]) (Reply[coreUser], error) { return Reply[coreUser]{}, nil },
 			WithDoc("Create", "creates"), WithOperationID("createUser"), WithDeprecated(), WithTags("users")),
-		HandleAction(http.MethodPut, "/a", func(context.Context, RequestOf[r2Order]) error { return nil }),
-		HandleProcedure(http.MethodDelete, "/p", func(context.Context) error { return nil }),
-		Raw(http.MethodGet, "/raw", coreText("x")),
+		HandleAction(stdhttp.MethodPut, "/a", func(context.Context, RequestOf[r2Order]) error { return nil }),
+		HandleProcedure(stdhttp.MethodDelete, "/p", func(context.Context) error { return nil }),
+		Raw(stdhttp.MethodGet, "/raw", coreText("x")),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -471,25 +471,25 @@ func TestRoutesInfo(t *testing.T) {
 func TestResponseHijack(t *testing.T) {
 	l := &r2Logger{}
 	handlerDone := make(chan struct{})
-	s := coreNewServer(t, []ServerOption{WithLogger(l)}, Raw(http.MethodGet, "/up",
+	s := coreNewServer(t, []ServerOption{WithLogger(l)}, Raw(stdhttp.MethodGet, "/up",
 		func(_ context.Context, _ *Request, resp *Response) error {
-			conn, _, err := http.NewResponseController(resp).Hijack()
+			conn, _, err := stdhttp.NewResponseController(resp).Hijack()
 			if err != nil {
 				return err
 			}
-			if !resp.Hijacked() || !resp.Written() || resp.StatusCode() != http.StatusSwitchingProtocols {
+			if !resp.Hijacked() || !resp.Written() || resp.StatusCode() != stdhttp.StatusSwitchingProtocols {
 				t.Errorf("hijacked=%v written=%v status=%d", resp.Hijacked(), resp.Written(), resp.StatusCode())
 			}
 			_, _ = conn.Write([]byte("HTTP/1.1 418 I'm a teapot\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
 			_ = conn.Close()
 			return errors.New("after hijack")
 		}))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		defer close(handlerDone)
 		s.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	res, err := http.Get(srv.URL + "/up")
+	res, err := stdhttp.Get(srv.URL + "/up")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,15 +499,15 @@ func TestResponseHijack(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("handler did not finish after hijacking the connection")
 	}
-	if res.StatusCode != http.StatusTeapot {
+	if res.StatusCode != stdhttp.StatusTeapot {
 		t.Errorf("status = %d", res.StatusCode)
 	}
 	if w := l.get("warn"); len(w) != 1 || !strings.Contains(w[0], "hijacked") {
 		t.Errorf("warn = %v", w)
 	}
 
-	type plain struct{ http.ResponseWriter }
-	if _, _, err := (&Response{Writer: plain{httptest.NewRecorder()}}).Hijack(); !errors.Is(err, http.ErrNotSupported) {
+	type plain struct{ stdhttp.ResponseWriter }
+	if _, _, err := (&Response{Writer: plain{httptest.NewRecorder()}}).Hijack(); !errors.Is(err, stdhttp.ErrNotSupported) {
 		t.Errorf("Hijack on plain writer = %v", err)
 	}
 }

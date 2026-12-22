@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -38,7 +38,7 @@ func newLifecycleServer(t *testing.T, opts ...ServerOption) (*Server, <-chan str
 	s := NewServer(opts...)
 	ready := make(chan struct{})
 	var once sync.Once
-	route := Raw(http.MethodGet, "/ping", func(ctx context.Context, req *Request, resp *Response) error {
+	route := Raw(stdhttp.MethodGet, "/ping", func(ctx context.Context, req *Request, resp *Response) error {
 		once.Do(func() { close(ready) })
 		_, err := resp.Write([]byte("pong"))
 		return err
@@ -87,10 +87,10 @@ func writeSelfSignedCert(t *testing.T, dir string) (certFile, keyFile string) {
 
 // lifecycleClient 返回跳过证书校验、禁用 keep-alive 的客户端。
 // lifecycleClient returns a client that skips cert verification and disables keep-alive.
-func lifecycleClient() *http.Client {
-	return &http.Client{
+func lifecycleClient() *stdhttp.Client {
+	return &stdhttp.Client{
 		Timeout: lifecycleTimeout,
-		Transport: &http.Transport{
+		Transport: &stdhttp.Transport{
 			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // test only
 			DisableKeepAlives: true,
 		},
@@ -110,7 +110,7 @@ func getBody(t *testing.T, url string) string {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != stdhttp.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	return string(b)
@@ -434,20 +434,20 @@ func TestLifecycleErrorHandler(t *testing.T) {
 			opts: func(called *error) []ServerOption {
 				return []ServerOption{WithErrorHandler(func(_ context.Context, _ *Request, resp *Response, err error) {
 					*called = err
-					resp.WriteHeader(http.StatusTeapot)
+					resp.WriteHeader(stdhttp.StatusTeapot)
 					if _, err := resp.Write([]byte("custom")); err != nil {
 						t.Errorf("write custom response: %v", err)
 					}
 				})}
 			},
-			wantCode: http.StatusTeapot,
+			wantCode: stdhttp.StatusTeapot,
 			wantBody: "custom",
 			wantErr:  true,
 		},
 		{
 			name:     "nil handler falls back to default",
 			opts:     func(*error) []ServerOption { return []ServerOption{WithErrorHandler(nil)} },
-			wantCode: http.StatusInternalServerError,
+			wantCode: stdhttp.StatusInternalServerError,
 			wantBody: `{"error":"Internal Server Error","status":500}`,
 		},
 	}
@@ -455,12 +455,12 @@ func TestLifecycleErrorHandler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var called error
 			s := NewServer(tt.opts(&called)...)
-			route := Raw(http.MethodGet, "/err", func(context.Context, *Request, *Response) error { return boom })
+			route := Raw(stdhttp.MethodGet, "/err", func(context.Context, *Request, *Response) error { return boom })
 			if err := s.Register(route); err != nil {
 				t.Fatalf("Register failed: %v", err)
 			}
 			w := httptest.NewRecorder()
-			s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/err", nil))
+			s.ServeHTTP(w, httptest.NewRequest(stdhttp.MethodGet, "/err", nil))
 			if w.Code != tt.wantCode {
 				t.Errorf("expected %d, got %d", tt.wantCode, w.Code)
 			}

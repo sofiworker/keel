@@ -12,7 +12,7 @@ It does not depend on OTLP or Prometheus exporters.
 
 ```go
 import (
-    gotel "github.com/sofiworker/keel/otel"
+    otel "github.com/sofiworker/keel/otel"
     oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
 )
 
@@ -24,13 +24,13 @@ meter, err := oteladapter.NewMeter(meterProvider.Meter("my-service"))
 if err != nil {
     return err
 }
-requests, err := meter.Counter("http.requests", gotel.WithAttributeKeys("method"))
+requests, err := meter.Counter("http.requests", otel.WithAttributeKeys("method"))
 if err != nil {
     return err
 }
-ctx, span := tracer.Start(ctx, "request", gotel.WithSpanKind(gotel.SpanKindServer))
+ctx, span := tracer.Start(ctx, "request", otel.WithSpanKind(otel.SpanKindServer))
 defer span.End()
-requests.Increment(ctx, gotel.KV("method", "GET"))
+requests.Increment(ctx, otel.KV("method", "GET"))
 ```
 
 The application owns borrowed SDK objects; NewTracer/NewMeter do not shut them down.
@@ -48,7 +48,7 @@ Logical names, units, descriptions, explicit boundaries and fixed attribute sche
 provider, err := oteladapter.NewProvider(ctx,
     oteladapter.WithServiceName("orders"),
     oteladapter.WithServiceVersion("1.2.3"),
-    oteladapter.WithResourceAttributes(gotel.KV("deployment.environment.name", "development")),
+    oteladapter.WithResourceAttributes(otel.KV("deployment.environment.name", "development")),
     oteladapter.WithSamplingRatio(0.1),
     oteladapter.WithTraceExporter(spanExporter),
     oteladapter.WithMetricReader(metricReader),
@@ -75,6 +75,6 @@ Logs are outside the portable contract. Do not assign the same SDK object's life
 Ready-made exporters are in [OTLP](otlp.md) and [OTel Prometheus](otel-prometheus.md).
 
 Configuration errors match ErrInvalidConfig, invalid injected IDs match ErrInvalidSpanContext,
-and portable instrument errors match gotel.ErrInvalidInstrument; SDK causes remain wrapped.
+and portable instrument errors match otel.ErrInvalidInstrument; SDK causes remain wrapped.
 See [development checks](development.md#checks), [installation](installation.md) and
 [release process](release.md) for local replacements and module versions.

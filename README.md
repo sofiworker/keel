@@ -49,11 +49,15 @@ import (
     stdhttp "net/http"
 
     cache "github.com/sofiworker/keel/cache"
-    keelhttp "github.com/sofiworker/keel/net/http"
+    http "github.com/sofiworker/keel/net/http"
 )
 ```
 
 [Usage](docs/usage.md) contains complete runnable HTTP and in-memory cache examples.
+
+Each HTTP server accepts one active `Run` or `Serve` call. A second start returns
+`ErrServerRunning`. The [server guide](docs/http.md) covers upload limits,
+SSE write timeouts, response callbacks and OpenAPI media types.
 
 For UDP forwarding, import `github.com/sofiworker/keel/net/gateway/forward`.
 Pass a local UDP socket and an upstream address to

@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"os"
 	"time"
 
@@ -58,14 +58,14 @@ type AccessLogConfig struct {
 type AccessLogParams struct {
 	// Request 是原始请求
 	// Request is the original request
-	Request *http.Request
+	Request *stdhttp.Request
 
 	// TimeStamp 是响应完成时间
 	// TimeStamp is when the response finished
 	TimeStamp time.Time
 
-	// StatusCode 是最终状态码；handler 返回错误且未写出响应时取 StatusFromError(err)
-	// StatusCode is the final status; StatusFromError(err) when the handler failed before writing
+	// StatusCode 是错误处理器执行后的最终状态码。
+	// StatusCode is the final status after the error handler runs.
 	StatusCode int
 
 	// Latency 是请求处理时间
@@ -134,46 +134,46 @@ func AccessLogWithConfig(config AccessLogConfig) Middleware {
 	}
 
 	return func(next Handler) Handler {
-		return func(ctx context.Context, req *Request, resp *Response) error {
+		return func(ctx context.Context, req *Request, resp *Response) (err error) {
 			path := req.Raw.URL.Path
 			if _, ok := skip[path]; ok {
 				return next(ctx, req, resp)
 			}
 			start := time.Now()
-			err := next(ctx, req, resp)
-
-			params := AccessLogParams{
-				Request:    req.Raw,
-				TimeStamp:  time.Now(),
-				StatusCode: FinalStatus(resp, err),
-				Latency:    time.Since(start),
-				Method:     wire.LogToken(req.Raw.Method),
-				Path:       wire.LogToken(path),
-				Route:      req.Route(),
-				ClientIP:   wire.LogToken(ClientIP(req)),
-				BodySize:   resp.Size(),
-				Color:      color,
-			}
-			// 错误文本可能包含来自查询串等客户端输入的换行，单行化防止伪造日志记录
-			// Error text may carry newlines from client input such as the query; keep it on one line
-			if err != nil {
-				params.ErrorMessage = wire.LogToken(err.Error())
-			}
-
-			line := formatter(params)
-			if l := config.Logger; l != nil {
-				switch {
-				case params.StatusCode >= 500:
-					l.Errorf("%s", line)
-				case params.StatusCode >= 400:
-					l.Warnf("%s", line)
-				default:
-					l.Infof("%s", line)
+			defer resp.OnFinish(func() {
+				params := AccessLogParams{
+					Request:    req.Raw,
+					TimeStamp:  time.Now(),
+					StatusCode: FinalStatus(resp, err),
+					Latency:    time.Since(start),
+					Method:     wire.LogToken(req.Raw.Method),
+					Path:       wire.LogToken(path),
+					Route:      req.Route(),
+					ClientIP:   wire.LogToken(ClientIP(req)),
+					BodySize:   resp.Size(),
+					Color:      color,
 				}
-			} else {
-				_, _ = io.WriteString(out, line)
-			}
-			return err
+				// 错误文本可能包含来自查询串等客户端输入的换行，单行化防止伪造日志记录
+				// Error text may carry newlines from client input such as the query; keep it on one line
+				if err != nil {
+					params.ErrorMessage = wire.LogToken(err.Error())
+				}
+
+				line := formatter(params)
+				if l := config.Logger; l != nil {
+					switch {
+					case params.StatusCode >= 500:
+						l.Errorf("%s", line)
+					case params.StatusCode >= 400:
+						l.Warnf("%s", line)
+					default:
+						l.Infof("%s", line)
+					}
+				} else {
+					_, _ = io.WriteString(out, line)
+				}
+			})
+			return next(ctx, req, resp)
 		}
 	}
 }
@@ -236,17 +236,17 @@ func statusColorOf(code int) string {
 // methodColorOf returns the color for an HTTP method.
 func methodColorOf(method string) string {
 	switch method {
-	case http.MethodGet:
+	case stdhttp.MethodGet:
 		return "\033[97;44m"
-	case http.MethodPost:
+	case stdhttp.MethodPost:
 		return "\033[97;46m"
-	case http.MethodPut:
+	case stdhttp.MethodPut:
 		return "\033[90;43m"
-	case http.MethodDelete:
+	case stdhttp.MethodDelete:
 		return "\033[97;41m"
-	case http.MethodPatch, http.MethodHead:
+	case stdhttp.MethodPatch, stdhttp.MethodHead:
 		return "\033[97;45m"
-	case http.MethodOptions:
+	case stdhttp.MethodOptions:
 		return "\033[90;47m"
 	default:
 		return ""

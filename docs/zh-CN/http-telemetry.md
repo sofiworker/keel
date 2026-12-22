@@ -2,25 +2,25 @@
 
 [English](../http-telemetry.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../net/http/adapters/gotel/) · `github.com/sofiworker/keel/net/http/adapters/gotel`
+[源码](../../net/http/adapters/otel/) · `github.com/sofiworker/keel/net/http/adapters/otel`
 
-把 `gotel` 的 `Tracer` / `Meter` 抽象适配为 `ghttp` 中间件。能力层之间不直接互相依赖，拼接放在本适配层。
+把 `otel` 的 `Tracer` / `Meter` 抽象适配为 `http` 中间件。能力层之间不直接互相依赖，拼接放在本适配层。
 
-包名为 `ghttpotel`（避免与被导入的 `gotel` 包冲突）：
+包名为 `httpotel`（避免与被导入的 `otel` 包冲突）：
 
 ```go
 import (
     "github.com/sofiworker/keel/net/http"
-    ghttpotel "github.com/sofiworker/keel/net/http/adapters/gotel"
+    httpotel "github.com/sofiworker/keel/net/http/adapters/otel"
 )
 
-s := ghttp.NewServer()
-metrics, err := ghttpotel.Metrics(meter)
+s := http.NewServer()
+metrics, err := httpotel.Metrics(meter)
 if err != nil {
     return err
 }
 s.Use(
-    ghttpotel.Tracing(tracer, ghttpotel.WithTraceIDHeader("X-Trace-Id")),
+    httpotel.Tracing(tracer, httpotel.WithTraceIDHeader("X-Trace-Id")),
     metrics,
 )
 ```
@@ -44,7 +44,7 @@ s.Use(
 
 属性仅含 `http.request.method`、`http.route`、`http.response.status_code`；active_requests 不含状态码。中间件不为未匹配路由设置 route，后端按已声明的属性结构将缺失值补为 `""`。
 
-`Metrics` 在创建时注册全部 instrument，并返回 `(ghttp.Middleware, error)`；调用方须在服务启动前处理错误。指标名沿用 OTel 语义约定作为逻辑名称，具体后端负责名称转换；本中间件不依赖任何厂商 SDK。
+`Metrics` 在创建时注册全部 instrument，并返回 `(http.Middleware, error)`；调用方须在服务启动前处理错误。指标名沿用 OTel 语义约定作为逻辑名称，具体后端负责名称转换；本中间件不依赖任何厂商 SDK。
 
 ## 选项
 

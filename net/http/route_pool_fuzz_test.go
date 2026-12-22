@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -29,7 +29,7 @@ func FuzzCompiledEndpointBody(f *testing.F) {
 	}
 
 	serve := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(body))
+		req := httptest.NewRequest(stdhttp.MethodPost, "/echo", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, req)
@@ -38,17 +38,17 @@ func FuzzCompiledEndpointBody(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, input string) {
 		first := serve(input)
-		if first.Code != http.StatusOK && first.Code != http.StatusBadRequest {
+		if first.Code != stdhttp.StatusOK && first.Code != stdhttp.StatusBadRequest {
 			t.Fatalf("arbitrary input status = %d, want 200 or 400; body=%q", first.Code, first.Body.String())
 		}
 
 		stable := serve(`{"name":"stable"}`)
-		if stable.Code != http.StatusOK || stable.Body.String() != `{"name":"stable"}` {
+		if stable.Code != stdhttp.StatusOK || stable.Body.String() != `{"name":"stable"}` {
 			t.Fatalf("pooled state after arbitrary input = %d %q", stable.Code, stable.Body.String())
 		}
 
 		repeat := serve(`{"name":"repeat"}`)
-		if repeat.Code != http.StatusOK || repeat.Body.String() != `{"name":"repeat"}` {
+		if repeat.Code != stdhttp.StatusOK || repeat.Body.String() != `{"name":"repeat"}` {
 			t.Fatalf("pooled state on repeated valid input = %d %q", repeat.Code, repeat.Body.String())
 		}
 	})

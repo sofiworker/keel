@@ -1,4 +1,4 @@
-package glog
+package log
 
 import (
 	"context"
@@ -69,7 +69,7 @@ func (l *zapLogger) SetLevel(level Level) {
 func (l *zapLogger) With(args ...interface{}) GLogger {
 	fields, err := l.argsToZapFields(args...)
 	if err != nil {
-		l.l.Warn("glog: failed to create structured logger with provided fields", zap.Error(err))
+		l.l.Warn("log: failed to create structured logger with provided fields", zap.Error(err))
 		return &zapLogger{l: l.l, atomicLevel: l.atomicLevel, config: l.config}
 	}
 	return &zapLogger{l: l.l.With(fields...), atomicLevel: l.atomicLevel, config: l.config}

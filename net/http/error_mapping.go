@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 
-	"github.com/sofiworker/keel/gerr"
+	keelerr "github.com/sofiworker/keel/err"
 	"github.com/sofiworker/keel/net/http/wire"
 )
 
@@ -16,9 +16,9 @@ const StatusClientClosedRequest = 499
 
 // StatusFromError 返回 err 对应的 HTTP 状态码。按以下优先级判定：
 //  1. 链上的 HTTPError：其 Status；
-//  2. *http.MaxBytesError：413；
+//  2. *stdhttp.MaxBytesError：413；
 //  3. wire.ErrInvalidFormat：400；
-//  4. *gerr.Error 的 Kind：invalid 400、not_found 404、conflict 409、permission 403、
+//  4. *err.Error 的 Kind：invalid 400、not_found 404、conflict 409、permission 403、
 //     unavailable 503、timeout 504、canceled 499、其余 500；
 //  5. context.DeadlineExceeded 504、context.Canceled 499；
 //  6. 其他：500。nil 返回 200。
@@ -26,9 +26,9 @@ const StatusClientClosedRequest = 499
 // 不读取下游 client 错误的状态码：下游返回 404 不代表本服务应返回 404。
 // StatusFromError returns the HTTP status for err with this precedence:
 //  1. an HTTPError in the chain: its Status;
-//  2. *http.MaxBytesError: 413;
+//  2. *stdhttp.MaxBytesError: 413;
 //  3. wire.ErrInvalidFormat: 400;
-//  4. the Kind of a *gerr.Error: invalid 400, not_found 404, conflict 409, permission 403,
+//  4. the Kind of a *err.Error: invalid 400, not_found 404, conflict 409, permission 403,
 //     unavailable 503, timeout 504, canceled 499, otherwise 500;
 //  5. context.DeadlineExceeded 504, context.Canceled 499;
 //  6. anything else: 500. nil yields 200.
@@ -44,59 +44,59 @@ func StatusFromError(err error) int {
 // classifyError returns the status and, when present, the HTTPError safe to show clients.
 func classifyError(err error) (int, *HTTPError) {
 	if err == nil {
-		return http.StatusOK, nil
+		return stdhttp.StatusOK, nil
 	}
 	var he HTTPError
 	if errors.As(err, &he) {
 		return he.Status, &he
 	}
-	var mbe *http.MaxBytesError
+	var mbe *stdhttp.MaxBytesError
 	if errors.As(err, &mbe) {
-		return http.StatusRequestEntityTooLarge, nil
+		return stdhttp.StatusRequestEntityTooLarge, nil
 	}
 	if errors.Is(err, wire.ErrInvalidFormat) {
-		return http.StatusBadRequest, nil
+		return stdhttp.StatusBadRequest, nil
 	}
-	if ge, ok := gerr.ErrorOf(err); ok && ge.Kind != gerr.KindUnknown {
+	if ge, ok := keelerr.ErrorOf(err); ok && ge.Kind != keelerr.KindUnknown {
 		return statusFromKind(ge.Kind), nil
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return http.StatusGatewayTimeout, nil
+		return stdhttp.StatusGatewayTimeout, nil
 	case errors.Is(err, context.Canceled):
 		return StatusClientClosedRequest, nil
 	}
-	return http.StatusInternalServerError, nil
+	return stdhttp.StatusInternalServerError, nil
 }
 
-// statusFromKind 把 gerr.Kind 映射为 HTTP 状态码。
-// statusFromKind maps a gerr.Kind to an HTTP status.
-func statusFromKind(k gerr.Kind) int {
+// statusFromKind 把 err.Kind 映射为 HTTP 状态码。
+// statusFromKind maps a err.Kind to an HTTP status.
+func statusFromKind(k keelerr.Kind) int {
 	switch k {
-	case gerr.KindInvalid:
-		return http.StatusBadRequest
-	case gerr.KindNotFound:
-		return http.StatusNotFound
-	case gerr.KindConflict:
-		return http.StatusConflict
-	case gerr.KindPermission:
-		return http.StatusForbidden
-	case gerr.KindUnavailable:
-		return http.StatusServiceUnavailable
-	case gerr.KindTimeout:
-		return http.StatusGatewayTimeout
-	case gerr.KindCanceled:
+	case keelerr.KindInvalid:
+		return stdhttp.StatusBadRequest
+	case keelerr.KindNotFound:
+		return stdhttp.StatusNotFound
+	case keelerr.KindConflict:
+		return stdhttp.StatusConflict
+	case keelerr.KindPermission:
+		return stdhttp.StatusForbidden
+	case keelerr.KindUnavailable:
+		return stdhttp.StatusServiceUnavailable
+	case keelerr.KindTimeout:
+		return stdhttp.StatusGatewayTimeout
+	case keelerr.KindCanceled:
 		return StatusClientClosedRequest
 	default:
-		return http.StatusInternalServerError
+		return stdhttp.StatusInternalServerError
 	}
 }
 
 // ErrorResponseOf 构造返回给客户端的错误体。只有 HTTPError 的 Message 会原样返回，其余错误只给
-// 出状态文本，避免把内部错误字符串泄露给客户端；*gerr.Error 的 Code 会作为业务错误码返回。
+// 出状态文本，避免把内部错误字符串泄露给客户端；*err.Error 的 Code 会作为业务错误码返回。
 // ErrorResponseOf builds the client-facing error body. Only an HTTPError's Message is
 // returned verbatim; other errors yield the status text so internal error strings never
-// leak. A *gerr.Error's Code is returned as the business error code.
+// leak. A *err.Error's Code is returned as the business error code.
 func ErrorResponseOf(err error) ErrorResponse {
 	status, he := classifyError(err)
 	resp := ErrorResponse{Status: status}
@@ -105,7 +105,7 @@ func ErrorResponseOf(err error) ErrorResponse {
 	} else {
 		resp.Error = statusText(status)
 	}
-	if ge, ok := gerr.ErrorOf(err); ok {
+	if ge, ok := keelerr.ErrorOf(err); ok {
 		resp.Code = ge.Code
 	}
 	return resp
@@ -117,7 +117,7 @@ func statusText(status int) string {
 	if status == StatusClientClosedRequest {
 		return "client closed request"
 	}
-	if t := http.StatusText(status); t != "" {
+	if t := stdhttp.StatusText(status); t != "" {
 		return t
 	}
 	return "error"

@@ -129,7 +129,7 @@ func NewCompletionEngine() (CompletionEngine, error) {
 	params := &uringParams{}
 	fd, _, errno := syscall.Syscall6(unix.SYS_IO_URING_SETUP, 128, uintptr(unsafe.Pointer(params)), 0, 0, 0, 0)
 	if errno != 0 {
-		return nil, fmt.Errorf("gpoller: io_uring_setup: %w", errno)
+		return nil, fmt.Errorf("poller: io_uring_setup: %w", errno)
 	}
 	e := &uringEngine{fd: int(fd), pending: make(map[uint64]*uringPending), closed: make(chan struct{})}
 	efd := int(fd)
@@ -177,11 +177,11 @@ func NewCompletionEngine() (CompletionEngine, error) {
 // mmapRing maps an io_uring ring region.
 func mmapRing(fd, offset, length int) ([]byte, error) {
 	if length <= 0 {
-		return nil, fmt.Errorf("gpoller: zero-length ring")
+		return nil, fmt.Errorf("poller: zero-length ring")
 	}
 	b, err := unix.Mmap(fd, int64(offset), length, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED|unix.MAP_POPULATE)
 	if err != nil {
-		return nil, fmt.Errorf("gpoller: mmap io_uring ring: %w", err)
+		return nil, fmt.Errorf("poller: mmap io_uring ring: %w", err)
 	}
 	return b, nil
 }
@@ -211,7 +211,7 @@ func (e *uringEngine) Submit(op Op, cb func(Result)) (uint64, error) {
 		// 简化：NOP 立即完成（超时语义由调用方处理）。
 		code, ok = uringOpNop, true
 	default:
-		return 0, fmt.Errorf("gpoller: uring op kind %d not supported", op.Kind)
+		return 0, fmt.Errorf("poller: uring op kind %d not supported", op.Kind)
 	}
 	if !ok {
 		return 0, ErrNotSupported
@@ -255,7 +255,7 @@ func (e *uringEngine) Submit(op Op, cb func(Result)) (uint64, error) {
 		e.mu.Lock()
 		delete(e.pending, id)
 		e.mu.Unlock()
-		return 0, fmt.Errorf("gpoller: io_uring_enter: %w", errno)
+		return 0, fmt.Errorf("poller: io_uring_enter: %w", errno)
 	}
 	return id, nil
 }
@@ -281,7 +281,7 @@ func (e *uringEngine) Cancel(id uint64) error {
 
 	_, _, errno := syscall.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(e.fd), 1, 0, 0, 0, 0)
 	if errno != 0 && errno != syscall.EAGAIN && errno != syscall.EBUSY {
-		return fmt.Errorf("gpoller: io_uring_enter(cancel): %w", errno)
+		return fmt.Errorf("poller: io_uring_enter(cancel): %w", errno)
 	}
 	return nil
 }

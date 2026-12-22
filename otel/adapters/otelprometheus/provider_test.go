@@ -10,7 +10,7 @@ import (
 
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
 	otelexport "go.opentelemetry.io/otel/exporters/prometheus"
 	"go.opentelemetry.io/otel/metric"
@@ -28,7 +28,7 @@ func TestProviderScrapeAndLifecycle(t *testing.T) {
 		WithExporterOptions(otelexport.WithNamespace("demo"), otelexport.WithoutScopeInfo()),
 		WithHandlerOptions(promhttp.HandlerOpts{EnableOpenMetrics: true}),
 		WithProviderOptions(oteladapter.WithServiceName("checkout"), oteladapter.WithServiceVersion("1.2.3"),
-			oteladapter.WithResourceAttributes(gotel.KV("deployment.environment.name", "test"))))
+			oteladapter.WithResourceAttributes(keelotel.KV("deployment.environment.name", "test"))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,24 +40,24 @@ func TestProviderScrapeAndLifecycle(t *testing.T) {
 	if p.Registry() != registry {
 		t.Fatal("registry was not preserved")
 	}
-	counter, err := p.Counter("http.requests", gotel.WithAttributeKeys("method"))
+	counter, err := p.Counter("http.requests", keelotel.WithAttributeKeys("method"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	counter.Add(ctx, 2, gotel.KV("method", "GET"))
-	counter.Increment(ctx, gotel.KV("method", "GET"))
+	counter.Add(ctx, 2, keelotel.KV("method", "GET"))
+	counter.Increment(ctx, keelotel.KV("method", "GET"))
 	active, err := p.UpDownCounter("http.active")
 	if err != nil {
 		t.Fatal(err)
 	}
 	active.Add(ctx, 1)
 	active.Add(ctx, -1)
-	histogram, err := p.Histogram("http.duration", gotel.WithUnit("s"), gotel.WithHistogramBoundaries(0.1, 1, 2))
+	histogram, err := p.Histogram("http.duration", keelotel.WithUnit("s"), keelotel.WithHistogramBoundaries(0.1, 1, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
 	histogram.Record(ctx, 1.5)
-	gauge, err := p.Gauge("http.body", gotel.WithUnit("By"))
+	gauge, err := p.Gauge("http.body", keelotel.WithUnit("By"))
 	if err != nil {
 		t.Fatal(err)
 	}

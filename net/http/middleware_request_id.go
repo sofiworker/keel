@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -77,7 +77,7 @@ func RequestID(opts ...RequestIDOption) Middleware {
 				resp.Header().Set(cfg.header, id)
 			}
 			ctx = context.WithValue(ctx, ridKey{}, id)
-			req.Raw = req.Raw.WithContext(context.WithValue(req.Raw.Context(), ridKey{}, id))
+			req.Raw = req.Raw.WithContext(ctx)
 			return next(ctx, req, resp)
 		}
 	}

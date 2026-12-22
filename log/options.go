@@ -1,8 +1,8 @@
-package glog
+package log
 
 import "context"
 
-// Option 是一个函数，用于修改 glog 的配置。
+// Option 是一个函数，用于修改 log 的配置。
 type Option func(*Config)
 
 // WithLevel 设置日志级别。
@@ -120,7 +120,7 @@ func WithTimeFormat(format string) Option {
 }
 
 // WithTraceExtractor 设置从 context 提取 trace_id/span_id 的函数。提取器由
-// 使用方提供（例如基于 OpenTelemetry），glog 核心不依赖具体实现。
+// 使用方提供（例如基于 OpenTelemetry），log 核心不依赖具体实现。
 func WithTraceExtractor(extract func(context.Context) (traceID, spanID string)) Option {
 	return func(c *Config) {
 		c.TraceExtractor = extract

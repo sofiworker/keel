@@ -1,25 +1,25 @@
-package gnet
+package net
 
 import (
 	"context"
 	"fmt"
-	"net"
+	stdnet "net"
 	"sync"
 	"time"
 )
 
-// Listen 创建由平台事件循环驱动的 TCP 监听器。返回的 net.Listener
-// 可直接传入标准库 http.Server.Serve 或 Keel 的 ghttp.Server.ServeContext。
+// Listen 创建由平台事件循环驱动的 TCP 监听器。返回的 stdnet.Listener
+// 可直接传入标准库 http.Server.Serve 或 Keel 的 http.Server.ServeContext。
 //
 // Listen creates a TCP listener backed by the platform event loop. The returned
-// net.Listener can be passed to the standard library's http.Server.Serve or
-// Keel's ghttp.Server.ServeContext. Use [WithEngine] to supply a readiness engine.
-func Listen(addr string, opts ...ServerOption) (net.Listener, error) {
+// stdnet.Listener can be passed to the standard library's http.Server.Serve or
+// Keel's http.Server.ServeContext. Use [WithEngine] to supply a readiness engine.
+func Listen(addr string, opts ...ServerOption) (stdnet.Listener, error) {
 	return listenWithTimeout(addr, 5*time.Second, opts...)
 }
 
-func listenWithTimeout(addr string, timeout time.Duration, opts ...ServerOption) (net.Listener, error) {
-	l := &engineListener{ch: make(chan net.Conn, 128), closed: make(chan struct{})}
+func listenWithTimeout(addr string, timeout time.Duration, opts ...ServerOption) (stdnet.Listener, error) {
+	l := &engineListener{ch: make(chan stdnet.Conn, 128), closed: make(chan struct{})}
 	ready := make(chan struct{})
 	l.srv = New(&passthroughHandler{ch: l.ch, ready: ready}, opts...)
 	go func() {
@@ -38,18 +38,18 @@ func listenWithTimeout(addr string, timeout time.Duration, opts ...ServerOption)
 		if err := l.err(); err != nil {
 			return nil, err
 		}
-		return nil, net.ErrClosed
+		return nil, stdnet.ErrClosed
 	case <-timer.C:
 		l.srv.shutdown()
-		return nil, fmt.Errorf("gnet: listen %s: timeout", addr)
+		return nil, fmt.Errorf("net: listen %s: timeout", addr)
 	}
 }
 
-// engineListener 是引擎驱动的 net.Listener 实现。
-// engineListener is the engine-driven net.Listener implementation.
+// engineListener 是引擎驱动的 stdnet.Listener 实现。
+// engineListener is the engine-driven stdnet.Listener implementation.
 type engineListener struct {
 	srv      *Server
-	ch       chan net.Conn
+	ch       chan stdnet.Conn
 	once     sync.Once
 	closed   chan struct{}
 	mu       sync.Mutex
@@ -58,22 +58,22 @@ type engineListener struct {
 
 // Accept 返回下一个引擎驱动连接；Close 后返回错误。
 // Accept returns the next engine-driven conn; returns an error after Close.
-func (l *engineListener) Accept() (net.Conn, error) {
+func (l *engineListener) Accept() (stdnet.Conn, error) {
 	select {
 	case c := <-l.ch:
 		select {
 		case <-l.closed:
-			return nil, net.ErrClosed
+			return nil, stdnet.ErrClosed
 		default:
 		}
 		if c == nil {
-			return nil, net.ErrClosed
+			return nil, stdnet.ErrClosed
 		}
 		return c, nil
 	case <-l.closed:
 		err := l.err()
 		if err == nil {
-			err = net.ErrClosed
+			err = stdnet.ErrClosed
 		}
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (l *engineListener) Close() error {
 
 // Addr 返回监听地址。
 // Addr returns the listen address.
-func (l *engineListener) Addr() net.Addr { return l.srv.Addr() }
+func (l *engineListener) Addr() stdnet.Addr { return l.srv.Addr() }
 
 // err 返回服务错误。
 // err returns the serve error.
@@ -110,7 +110,7 @@ func (l *engineListener) err() error {
 // only enters the inbound buffer with no extra processing (consumed by the
 // user's Read).
 type passthroughHandler struct {
-	ch    chan net.Conn
+	ch    chan stdnet.Conn
 	ready chan struct{}
 }
 

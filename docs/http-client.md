@@ -4,7 +4,7 @@
 
 [Source](../net/http/client/) · `github.com/sofiworker/keel/net/http/client`
 
-`ghttp`'s HTTP client: an **orchestration layer** on top of the standard library's `net/http`, sharing the ghttp server's semantics and extension model.
+`http`'s HTTP client: an **orchestration layer** on top of the standard library's `net/http`, sharing the http server's semantics and extension model.
 
 It does **not** implement a transport — it only provides middleware, codecs, error mapping, retries and observability, and always delegates transport to an `http.RoundTripper`.
 
@@ -30,7 +30,7 @@ resp, err := c.R().SetQueryParam("id", 1).SetResult(&user).Get("/users")
 | **Unreplayable bodies are refused** | With retries enabled and a body that cannot be replayed, `ErrBodyNotReplayable` is returned **before the first attempt** — never a silent resend of an empty body |
 | **Zero assumptions about the server's shape** | No implicit envelope; structured error bodies are wired in explicitly via `WithErrorDecoder` |
 | **The standard library comes first** | Inject `*http.Client` / `http.RoundTripper` / `*net.Dialer` / `DialContext` / `http.CookieJar` / `CheckRedirect`, or degrade this Client into an `http.RoundTripper` |
-| **Does not link the server** | This package never imports the `ghttp` parent; the wire-format layer shared with the server (strict decoding, media types, SSE, single-line log fields, `StatusCoder`) lives in the public package [`net/http/wire`](http-wire.md) |
+| **Does not link the server** | This package never imports the `http` parent; the wire-format layer shared with the server (strict decoding, media types, SSE, single-line log fields, `StatusCoder`) lives in the public package [`net/http/wire`](http-wire.md) |
 
 ---
 
@@ -144,13 +144,13 @@ c = client.New(client.WithErrorDecoder(func(resp *client.Response, e *client.Err
 }))
 ```
 
-`gerr` interop: `(*Error).Kind()` returns a `gerr.Kind`, and `AsGerr(err)` moves the error into the gerr world.
+`err` interop: `(*Error).Kind()` returns a `err.Kind`, and `AsGerr(err)` moves the error into the err world.
 
 ---
 
 ## Middleware and hooks
 
-Middleware is an onion chain shaped exactly like `ghttp.Server.Use`:
+Middleware is an onion chain shaped exactly like `http.Server.Use`:
 
 ```go
 c.Use(func(next client.Handler) client.Handler {
@@ -188,7 +188,7 @@ c := client.New(
 
 Only **idempotent methods** (GET/HEAD/PUT/DELETE/OPTIONS/TRACE) are retried by default, on transport errors or `{408,429,500,502,503,504}`. POST/PATCH require an explicit `RetryNonIdempotent: true` — retrying them after a timeout duplicates side effects.
 
-Backoff is reused from the base-contract layer `gretry`; the decision conditions stay here (HTTP-specific).
+Backoff is reused from the base-contract layer `retry`; the decision conditions stay here (HTTP-specific).
 
 Body replayability:
 

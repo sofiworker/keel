@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"testing"
 	"time"
 )
@@ -62,7 +62,7 @@ func TestTimeoutServer503(t *testing.T) {
 		<-req.Context().Done()
 		return nil
 	}, nil)
-	if w.Code != http.StatusServiceUnavailable {
+	if w.Code != stdhttp.StatusServiceUnavailable {
 		t.Fatalf("code %d", w.Code)
 	}
 }

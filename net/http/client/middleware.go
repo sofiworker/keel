@@ -18,13 +18,13 @@ type Handler func(ctx context.Context, req *Request) (*Response, error)
 // RequestMiddleware 以洋葱方式包裹下一环：可在调用 next 前做前处理、调用后做后处理，
 // 或不调用 next 直接短路（返回缓存响应、mock、本地校验失败）。
 //
-// 它与 ghttp server 的 Middleware 同形（`func(next Handler) Handler`），因此两侧的心智
+// 它与 http server 的 Middleware 同形（`func(next Handler) Handler`），因此两侧的心智
 // 模型一致；区别只在 Handler 的签名——server 有 ResponseWriter，client 返回 *Response。
 // RequestMiddleware wraps the next link onion-style: it may pre-process before calling
 // next, post-process after, or short-circuit by not calling next at all (cached
 // response, mock, failing a local check).
 //
-// It shares its shape with the ghttp server's Middleware (`func(next Handler)
+// It shares its shape with the http server's Middleware (`func(next Handler)
 // Handler`), so the mental model is identical on both sides; only the Handler
 // signature differs — the server writes through a ResponseWriter, the client returns
 // a *Response.

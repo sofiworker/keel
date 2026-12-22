@@ -1,15 +1,15 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"crypto/tls"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
 
-func secRun(t *testing.T, mw Middleware, r *http.Request, h Handler) *httptest.ResponseRecorder {
+func secRun(t *testing.T, mw Middleware, r *stdhttp.Request, h Handler) *httptest.ResponseRecorder {
 	t.Helper()
 	if h == nil {
 		h = func(context.Context, *Request, *Response) error { return nil }

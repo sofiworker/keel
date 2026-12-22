@@ -1,26 +1,26 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/url"
 	"testing"
 )
 
-// benchWriter 是可复用的 http.ResponseWriter：丢弃 body，header 每次迭代清空，
+// benchWriter 是可复用的 stdhttp.ResponseWriter：丢弃 body，header 每次迭代清空，
 // 避免 httptest.ResponseRecorder 的分配污染框架开销。
-// benchWriter is a reusable http.ResponseWriter that discards the body and clears headers
+// benchWriter is a reusable stdhttp.ResponseWriter that discards the body and clears headers
 // per iteration, keeping httptest.ResponseRecorder allocations out of the measurement.
 type benchWriter struct {
-	h      http.Header
+	h      stdhttp.Header
 	status int
 	n      int
 }
 
-func newBenchWriter() *benchWriter { return &benchWriter{h: make(http.Header, 8)} }
+func newBenchWriter() *benchWriter { return &benchWriter{h: make(stdhttp.Header, 8)} }
 
-func (w *benchWriter) Header() http.Header { return w.h }
+func (w *benchWriter) Header() stdhttp.Header { return w.h }
 
 func (w *benchWriter) WriteHeader(code int) {
 	if w.status == 0 {
@@ -30,7 +30,7 @@ func (w *benchWriter) WriteHeader(code int) {
 
 func (w *benchWriter) Write(p []byte) (int, error) {
 	if w.status == 0 {
-		w.status = http.StatusOK
+		w.status = stdhttp.StatusOK
 	}
 	w.n += len(p)
 	return len(p), nil
@@ -63,19 +63,19 @@ func (b *benchBody) Close() error { return nil }
 func (b *benchBody) reset() { b.off = 0 }
 
 // benchServe 对 handler 重复发起同一请求。body 非 nil 时每次迭代重置并重新挂到请求上
-// （框架的 limitBody 会替换 Raw.Body）。
+// （框架的请求体限额会替换 Raw.Body）。
 // benchServe fires the same request at h repeatedly. When body is non-nil it is reset and
-// re-attached each iteration (the framework's limitBody replaces Raw.Body).
-func benchServe(b *testing.B, h http.Handler, method, target string, body *benchBody, hdr http.Header, wantStatus int) {
+// re-attached each iteration (the server wraps Raw.Body to enforce its limit).
+func benchServe(b *testing.B, h stdhttp.Handler, method, target string, body *benchBody, hdr stdhttp.Header, wantStatus int) {
 	b.Helper()
 	u, err := url.ParseRequestURI(target)
 	if err != nil {
 		b.Fatal(err)
 	}
-	r := &http.Request{Method: method, URL: u, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
-		Header: hdr, Body: http.NoBody, Host: "example.com", RequestURI: target}
+	r := &stdhttp.Request{Method: method, URL: u, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: hdr, Body: stdhttp.NoBody, Host: "example.com", RequestURI: target}
 	if r.Header == nil {
-		r.Header = http.Header{}
+		r.Header = stdhttp.Header{}
 	}
 	if body != nil {
 		r.ContentLength = int64(len(body.data))
@@ -138,7 +138,7 @@ func benchPingGet(path string) Route {
 var benchRawPayload = []byte(`{"message":"pong","ok":true}`)
 
 func benchRawGet(path string) Route {
-	return Raw(http.MethodGet, path, func(_ context.Context, _ *Request, resp *Response) error {
+	return Raw(stdhttp.MethodGet, path, func(_ context.Context, _ *Request, resp *Response) error {
 		_, err := resp.Write(benchRawPayload)
 		return err
 	})
@@ -147,23 +147,23 @@ func benchRawGet(path string) Route {
 // BenchmarkSimpleGET: 无参数 typed handler 返回小 struct。
 func BenchmarkSimpleGET(b *testing.B) {
 	s := benchMustServer(b, nil, benchPingGet("/ping"))
-	benchServe(b, s, http.MethodGet, "/ping", nil, nil, 200)
+	benchServe(b, s, stdhttp.MethodGet, "/ping", nil, nil, 200)
 }
 
 // BenchmarkRawGET: Raw handler 写固定字节，框架最低开销对照。
 func BenchmarkRawGET(b *testing.B) {
 	s := benchMustServer(b, nil, benchRawGet("/ping"))
-	benchServe(b, s, http.MethodGet, "/ping", nil, nil, 200)
+	benchServe(b, s, stdhttp.MethodGet, "/ping", nil, nil, 200)
 }
 
-// BenchmarkStdlibMux: 同等逻辑的 http.ServeMux 对照。
+// BenchmarkStdlibMux: 同等逻辑的 stdhttp.ServeMux 对照。
 func BenchmarkStdlibMux(b *testing.B) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ping", func(w http.ResponseWriter, _ *http.Request) {
+	mux := stdhttp.NewServeMux()
+	mux.HandleFunc("GET /ping", func(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_, _ = w.Write(benchRawPayload)
 	})
-	benchServe(b, mux, http.MethodGet, "/ping", nil, nil, 200)
+	benchServe(b, mux, stdhttp.MethodGet, "/ping", nil, nil, 200)
 }
 
 // BenchmarkGETWithPath: 读取一个路径参数。
@@ -175,7 +175,7 @@ func BenchmarkGETWithPath(b *testing.B) {
 		}
 		return benchPing{Message: "user", OK: id > 0}, nil
 	}))
-	benchServe(b, s, http.MethodGet, "/users/12345", nil, nil, 200)
+	benchServe(b, s, stdhttp.MethodGet, "/users/12345", nil, nil, 200)
 }
 
 // BenchmarkGETWithQuery: 读取 3 个查询参数。
@@ -186,7 +186,7 @@ func BenchmarkGETWithQuery(b *testing.B) {
 		verbose := req.QueryValue("verbose").BoolOr(false)
 		return benchPing{Message: q, OK: verbose && page > 0}, nil
 	}))
-	benchServe(b, s, http.MethodGet, "/search?q=golang&page=2&verbose=true", nil, nil, 200)
+	benchServe(b, s, stdhttp.MethodGet, "/search?q=golang&page=2&verbose=true", nil, nil, 200)
 }
 
 // BenchmarkPOSTJSON: 小 JSON body 解码 + 输出。
@@ -199,8 +199,8 @@ func BenchmarkPOSTJSON(b *testing.B) {
 		u.Age++
 		return u, nil
 	}))
-	hdr := http.Header{"Content-Type": {"application/json"}}
-	benchServe(b, s, http.MethodPost, "/users", &benchBody{data: []byte(benchUserJSON)}, hdr, 200)
+	hdr := stdhttp.Header{"Content-Type": {"application/json"}}
+	benchServe(b, s, stdhttp.MethodPost, "/users", &benchBody{data: []byte(benchUserJSON)}, hdr, 200)
 }
 
 func benchEarlyServer(b *testing.B, eager bool) *Server {
@@ -211,7 +211,7 @@ func benchEarlyServer(b *testing.B, eager bool) *Server {
 			}
 		}
 		if !req.HeaderValue("X-Token").Exists() {
-			return benchUser{}, HTTPError{Status: http.StatusForbidden, Message: "forbidden"}
+			return benchUser{}, HTTPError{Status: stdhttp.StatusForbidden, Message: "forbidden"}
 		}
 		return req.Data(ctx)
 	}))
@@ -219,21 +219,21 @@ func benchEarlyServer(b *testing.B, eager bool) *Server {
 
 // BenchmarkEarlyReturn: header 校验失败，lazy 不解码 body。
 func BenchmarkEarlyReturn(b *testing.B) {
-	hdr := http.Header{"Content-Type": {"application/json"}}
-	benchServe(b, benchEarlyServer(b, false), http.MethodPost, "/users", &benchBody{data: []byte(benchUserJSON)}, hdr, 403)
+	hdr := stdhttp.Header{"Content-Type": {"application/json"}}
+	benchServe(b, benchEarlyServer(b, false), stdhttp.MethodPost, "/users", &benchBody{data: []byte(benchUserJSON)}, hdr, 403)
 }
 
 // BenchmarkEarlyReturnEager: 先解码 body 再校验 header（对照 lazy 收益）。
 func BenchmarkEarlyReturnEager(b *testing.B) {
-	hdr := http.Header{"Content-Type": {"application/json"}}
-	benchServe(b, benchEarlyServer(b, true), http.MethodPost, "/users", &benchBody{data: []byte(benchUserJSON)}, hdr, 403)
+	hdr := stdhttp.Header{"Content-Type": {"application/json"}}
+	benchServe(b, benchEarlyServer(b, true), stdhttp.MethodPost, "/users", &benchBody{data: []byte(benchUserJSON)}, hdr, 403)
 }
 
 // BenchmarkMiddlewareStack: Recovery + RequestID + SecureHeaders + Observe（空回调）栈。
 func BenchmarkMiddlewareStack(b *testing.B) {
 	mws := []Middleware{Recovery(), RequestID(), SecureHeaders(), Observe(func(RequestInfo) {})}
 	s := benchMustServer(b, mws, benchPingGet("/ping"))
-	benchServe(b, s, http.MethodGet, "/ping", nil, nil, 200)
+	benchServe(b, s, stdhttp.MethodGet, "/ping", nil, nil, 200)
 }
 
 // benchGitHubRoutes 生成约 100 条 GitHub API 风格路由，外加一条 catch-all。
@@ -296,7 +296,7 @@ func BenchmarkRouting(b *testing.B) {
 	}
 	for _, c := range cases {
 		b.Run(c.name, func(b *testing.B) {
-			benchServe(b, s, http.MethodGet, c.path, nil, nil, 200)
+			benchServe(b, s, stdhttp.MethodGet, c.path, nil, nil, 200)
 		})
 	}
 }
@@ -304,13 +304,13 @@ func BenchmarkRouting(b *testing.B) {
 // BenchmarkNotFound: 未匹配路径返回 404。
 func BenchmarkNotFound(b *testing.B) {
 	s := benchMustServer(b, nil, benchPingGet("/ping"))
-	benchServe(b, s, http.MethodGet, "/missing", nil, nil, 404)
+	benchServe(b, s, stdhttp.MethodGet, "/missing", nil, nil, 404)
 }
 
 // BenchmarkMethodNotAllowed: 路径存在但方法不符返回 405。
 func BenchmarkMethodNotAllowed(b *testing.B) {
 	s := benchMustServer(b, nil, benchPingGet("/ping"))
-	benchServe(b, s, http.MethodDelete, "/ping", nil, nil, 405)
+	benchServe(b, s, stdhttp.MethodDelete, "/ping", nil, nil, 405)
 }
 
 // BenchmarkSimpleGETParallel: SimpleGET 的并行版本，每个 goroutine 独立请求与 writer。
@@ -319,8 +319,8 @@ func BenchmarkSimpleGETParallel(b *testing.B) {
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		u, _ := url.ParseRequestURI("/ping")
-		r := &http.Request{Method: http.MethodGet, URL: u, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
-			Header: http.Header{}, Body: http.NoBody, Host: "example.com"}
+		r := &stdhttp.Request{Method: stdhttp.MethodGet, URL: u, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+			Header: stdhttp.Header{}, Body: stdhttp.NoBody, Host: "example.com"}
 		w := newBenchWriter()
 		for pb.Next() {
 			w.reset()

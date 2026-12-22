@@ -2,25 +2,25 @@
 
 **English** | [简体中文](zh-CN/http-telemetry.md) | [Documentation](README.md)
 
-[Source](../net/http/adapters/gotel/) · `github.com/sofiworker/keel/net/http/adapters/gotel`
+[Source](../net/http/adapters/otel/) · `github.com/sofiworker/keel/net/http/adapters/otel`
 
 This adapter converts portable Tracer/Meter interfaces into HTTP middleware.
-Its declared package is `ghttpotel`; the directory retains the nested name
-`gotel`. Composition stays in the adapter rather than coupling the two core packages.
+Its declared package is `httpotel`; the directory retains the nested name
+`otel`. Composition stays in the adapter rather than coupling the two core packages.
 
 ```go
 import (
-    ghttp "github.com/sofiworker/keel/net/http"
-    ghttpotel "github.com/sofiworker/keel/net/http/adapters/gotel"
+    http "github.com/sofiworker/keel/net/http"
+    httpotel "github.com/sofiworker/keel/net/http/adapters/otel"
 )
 
-server := ghttp.NewServer()
-metrics, err := ghttpotel.Metrics(meter)
+server := http.NewServer()
+metrics, err := httpotel.Metrics(meter)
 if err != nil {
     return err
 }
 server.Use(
-    ghttpotel.Tracing(tracer, ghttpotel.WithTraceIDHeader("X-Trace-Id")),
+    httpotel.Tracing(tracer, httpotel.WithTraceIDHeader("X-Trace-Id")),
     metrics,
 )
 ```
@@ -46,7 +46,7 @@ Attributes are method, matched route and status code; active requests omit the s
 Unmatched routes omit route attributes. Missing declared keys become empty strings in the backend.
 
 Metrics registers instruments during construction and returns
-`(ghttp.Middleware, error)`; handle errors before serving.
+`(http.Middleware, error)`; handle errors before serving.
 Names follow OTel conventions and are normalized by the selected backend, not the middleware.
 
 ## Options

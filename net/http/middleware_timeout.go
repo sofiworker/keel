@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -55,8 +55,15 @@ func Timeout(d time.Duration, opts ...TimeoutOption) Middleware {
 			defer cancel()
 			prev := req.Raw
 			req.Raw = prev.WithContext(tctx)
+			defer func() {
+				// Keep an ID installed inside Timeout without retaining the expired deadline.
+				id := RequestIDFrom(req.Context())
+				req.Raw = prev
+				if id != "" && id != RequestIDFrom(prev.Context()) {
+					req.Raw = prev.WithContext(context.WithValue(prev.Context(), ridKey{}, id))
+				}
+			}()
 			err := next(tctx, req, resp)
-			req.Raw = prev
 			if resp.Written() {
 				return err
 			}
@@ -65,7 +72,7 @@ func Timeout(d time.Duration, opts ...TimeoutOption) Middleware {
 					return cfg.err
 				}
 				he := ErrServiceUnavailable
-				he.Cause = fmt.Errorf("ghttp: handler exceeded %v: %w", d, context.DeadlineExceeded)
+				he.Cause = fmt.Errorf("http: handler exceeded %v: %w", d, context.DeadlineExceeded)
 				return he
 			}
 			return err

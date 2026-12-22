@@ -1,4 +1,4 @@
-package glog
+package log
 
 import (
 	"context"
@@ -13,7 +13,7 @@ var (
 func init() {
 	logger, err := newZapLogger(DefaultConfig())
 	if err != nil {
-		panic("glog: failed to initialize global logger: " + err.Error())
+		panic("log: failed to initialize global logger: " + err.Error())
 	}
 	global = logger
 }

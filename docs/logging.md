@@ -18,19 +18,19 @@ Structured logging based on Zap.
 ```go
 import "github.com/sofiworker/keel/log"
 
-glog.Info("message", "key", "value")
+log.Info("message", "key", "value")
 ```
 
 ## Configure
 
 ```go
-err := glog.Configure(
-	glog.WithLevel(glog.InfoLevel),
-	glog.WithEncoding(glog.JSONEncoding),
-	glog.WithOutputPaths("/var/log/app.log"),
-	glog.WithRotation(100, 30, 7, true, true),
-	glog.WithInitialFields(map[string]interface{}{"service": "api"}),
-	glog.WithTimeFormat("2006-01-02 15:04:05.000"),
+err := log.Configure(
+	log.WithLevel(log.InfoLevel),
+	log.WithEncoding(log.JSONEncoding),
+	log.WithOutputPaths("/var/log/app.log"),
+	log.WithRotation(100, 30, 7, true, true),
+	log.WithInitialFields(map[string]interface{}{"service": "api"}),
+	log.WithTimeFormat("2006-01-02 15:04:05.000"),
 )
 if err != nil {
 	// handle error
@@ -40,15 +40,15 @@ if err != nil {
 ## Structured and Context Logging
 
 ```go
-glog.Info("user login", "user_id", 123, "ip", "192.168.1.1")
-glog.InfoContext(ctx, "request done", "path", "/v1/items")
-glog.InfofContext(ctx, "user %s", "alice") // formatted + context
+log.Info("user login", "user_id", 123, "ip", "192.168.1.1")
+log.InfoContext(ctx, "request done", "path", "/v1/items")
+log.InfofContext(ctx, "user %s", "alice") // formatted + context
 ```
 
 Trace fields are injected via an optional extractor (the core does not depend on OpenTelemetry):
 
 ```go
-glog.Configure(glog.WithTraceExtractor(func(ctx context.Context) (traceID, spanID string) {
+log.Configure(log.WithTraceExtractor(func(ctx context.Context) (traceID, spanID string) {
 	sc := trace.SpanContextFromContext(ctx)
 	return sc.TraceID().String(), sc.SpanID().String()
 }))
@@ -61,5 +61,5 @@ Invalid structured fields record an error field: `ErrInvalidKeyValuePairs` (odd 
 ## Flush
 
 ```go
-_ = glog.Sync()
+_ = log.Sync()
 ```

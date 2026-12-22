@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"time"
 )
@@ -15,7 +15,7 @@ const InFlightDefaultRetryAfter = time.Second
 // ErrOverloaded means the in-flight limit was reached (503). HTTPError matches by status, so
 // errors.Is(err, ErrServiceUnavailable) also holds.
 var ErrOverloaded = HTTPError{
-	Status:  http.StatusServiceUnavailable,
+	Status:  stdhttp.StatusServiceUnavailable,
 	Message: "server overloaded",
 }
 

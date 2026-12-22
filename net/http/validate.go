@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func WithValidator(validators ...Validator) Option {
 	return func(o *routeOptions) {
 		for _, v := range validators {
 			if v == nil {
-				o.setErr(errors.New("ghttp: nil validator"))
+				o.setErr(errors.New("http: nil validator"))
 				return
 			}
 		}

@@ -9,7 +9,7 @@ type Logger interface {
 	Errorf(format string, v ...interface{})
 }
 
-// stdLogger 是默认的日志实现，避免 gsql 核心依赖具体日志库（如 glog）。
+// stdLogger 是默认的日志实现，避免 sql 核心依赖具体日志库（如 log）。
 type stdLogger struct{}
 
 func (stdLogger) Debugf(format string, v ...interface{}) { log.Printf(format, v...) }

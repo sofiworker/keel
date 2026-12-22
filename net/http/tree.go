@@ -1,8 +1,8 @@
 // Copyright 2013 Julien Schmidt. All rights reserved.
-// Adapted from httprouter/gin implementation for ghttp v3
+// Adapted from httprouter/gin implementation for http v3
 // Use of this source code is governed by a BSD-style license.
 
-package ghttp
+package http
 
 import (
 	"net/url"
@@ -62,7 +62,8 @@ type radixNode struct {
 
 	// handler 路由处理器（叶子节点）
 	// handler is the route handler (leaf nodes only)
-	handler Handler
+	handler   Handler
+	bodyLimit int64
 
 	// fullPath 完整路径
 	// fullPath is the complete path
@@ -118,21 +119,21 @@ func (n *radixNode) incrementChildPrio(pos int) int {
 	return newPos
 }
 
-// addRoute 添加路径和处理器到节点。
-// addRoute adds a node with the given handle to the path.
+// addRoute 安装路由并返回持有处理器的节点。
+// addRoute installs a route and returns the node holding its handler.
 //
 // 非并发安全！
 // Not concurrency-safe!
-func (n *radixNode) addRoute(path string, handler Handler) {
+func (n *radixNode) addRoute(path string, handler Handler) *radixNode {
 	fullPath := path
 	n.priority++
 
 	// 空树
 	// Empty tree
 	if len(n.path) == 0 && len(n.children) == 0 {
-		n.insertChild(path, fullPath, handler)
+		leaf := n.insertChild(path, fullPath, handler)
 		n.nType = root
-		return
+		return leaf
 	}
 
 	parentFullPathIndex := 0
@@ -153,6 +154,7 @@ walk:
 				indices:   n.indices,
 				children:  n.children,
 				handler:   n.handler,
+				bodyLimit: n.bodyLimit,
 				priority:  n.priority - 1,
 				fullPath:  n.fullPath,
 			}
@@ -161,6 +163,7 @@ walk:
 			n.indices = string([]byte{n.path[i]})
 			n.path = path[:i]
 			n.handler = nil
+			n.bodyLimit = 0
 			n.wildChild = false
 			n.fullPath = fullPath[:parentFullPathIndex+i]
 		}
@@ -221,15 +224,14 @@ walk:
 					pathSeg, _, _ = strings.Cut(pathSeg, "/")
 				}
 				prefix := fullPath[:strings.Index(fullPath, pathSeg)] + n.path
-				panic("'" + pathSeg +
+				panic(wildcardConflict{existing: n.fullPath, message: "'" + pathSeg +
 					"' in new path '" + fullPath +
 					"' conflicts with existing wildcard '" + n.path +
 					"' in existing prefix '" + prefix +
-					"'")
+					"'"})
 			}
 
-			n.insertChild(path, fullPath, handler)
-			return
+			return n.insertChild(path, fullPath, handler)
 		}
 
 		// 否则将处理器添加到当前节点
@@ -239,7 +241,7 @@ walk:
 		}
 		n.handler = handler
 		n.fullPath = fullPath
-		return
+		return n
 	}
 }
 
@@ -285,7 +287,7 @@ func findWildcard(path string) (wildcard string, i int, valid bool) {
 
 // insertChild 插入子节点到路径。
 // insertChild inserts a child node into the path.
-func (n *radixNode) insertChild(path string, fullPath string, handler Handler) {
+func (n *radixNode) insertChild(path string, fullPath string, handler Handler) *radixNode {
 	for {
 		// 查找前缀直到第一个通配符
 		// Find prefix until first wildcard
@@ -343,7 +345,7 @@ func (n *radixNode) insertChild(path string, fullPath string, handler Handler) {
 			// 否则我们完成了，在新叶子中插入处理器
 			// Otherwise we're done. Insert the handle in the new leaf
 			n.handler = handler
-			return
+			return n
 		}
 
 		// catchAll
@@ -396,7 +398,7 @@ func (n *radixNode) insertChild(path string, fullPath string, handler Handler) {
 		}
 		n.children = []*radixNode{child}
 
-		return
+		return child
 	}
 
 	// 如果没有找到通配符，简单插入路径和处理器
@@ -404,15 +406,17 @@ func (n *radixNode) insertChild(path string, fullPath string, handler Handler) {
 	n.path = path
 	n.handler = handler
 	n.fullPath = fullPath
+	return n
 }
 
 // nodeValue 保存 (*radixNode).getValue 方法的返回值。
 // nodeValue holds return values of (*radixNode).getValue method.
 type nodeValue struct {
-	handler  Handler
-	params   *Params
-	tsr      bool
-	fullPath string
+	bodyLimit int64
+	handler   Handler
+	params    *Params
+	tsr       bool
+	fullPath  string
 }
 
 // skippedNode 用于在回溯时保存跳过的节点。
@@ -456,9 +460,7 @@ walk: // 遍历树的外层循环
 						// 保存跳过的节点以便回溯
 						// Save skipped nodes for backtracking
 						if n.wildChild && skippedNodes != nil {
-							index := len(*skippedNodes)
-							*skippedNodes = (*skippedNodes)[:index+1]
-							(*skippedNodes)[index] = skippedNode{
+							*skippedNodes = append(*skippedNodes, skippedNode{
 								path: prefix + path,
 								node: &radixNode{
 									path:      n.path,
@@ -467,10 +469,11 @@ walk: // 遍历树的外层循环
 									priority:  n.priority,
 									children:  n.children,
 									handler:   n.handler,
+									bodyLimit: n.bodyLimit,
 									fullPath:  n.fullPath,
 								},
 								paramsCount: globalParamsCount,
-							}
+							})
 						}
 
 						n = n.children[i]
@@ -552,6 +555,7 @@ walk: // 遍历树的外层循环
 
 					if value.handler = n.handler; value.handler != nil {
 						value.fullPath = n.fullPath
+						value.bodyLimit = n.bodyLimit
 						return value
 					}
 					if len(n.children) == 1 {
@@ -587,6 +591,7 @@ walk: // 遍历树的外层循环
 
 					value.handler = n.handler
 					value.fullPath = n.fullPath
+					value.bodyLimit = n.bodyLimit
 					return value
 
 				default:
@@ -614,6 +619,7 @@ walk: // 遍历树的外层循环
 
 			if value.handler = n.handler; value.handler != nil {
 				value.fullPath = n.fullPath
+				value.bodyLimit = n.bodyLimit
 				return value
 			}
 

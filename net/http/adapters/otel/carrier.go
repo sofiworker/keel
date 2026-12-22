@@ -1,16 +1,16 @@
-package ghttpotel
+package httpotel
 
 import (
 	"net/http"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 )
 
-// HeaderCarrier 是基于 http.Header 的 gotel.TextMapCarrier。
-// HeaderCarrier is a gotel.TextMapCarrier backed by http.Header.
+// HeaderCarrier 是基于 http.Header 的 otel.TextMapCarrier。
+// HeaderCarrier is a otel.TextMapCarrier backed by http.Header.
 type HeaderCarrier http.Header
 
-var _ gotel.TextMapCarrier = HeaderCarrier(nil)
+var _ keelotel.TextMapCarrier = HeaderCarrier(nil)
 
 // Get 返回键对应的首个值。
 // Get returns the first value for key.

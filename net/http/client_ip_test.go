@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -63,7 +63,7 @@ func TestClientIP_RealIP(t *testing.T) {
 
 func TestClientIP_Fallback(t *testing.T) {
 	for remote, want := range map[string]string{"1.2.3.4:80": "1.2.3.4", "[::1]:80": "::1", "5.6.7.8": "5.6.7.8", "[::2]": "::2"} {
-		req := &Request{Raw: (&http.Request{RemoteAddr: remote, Header: http.Header{}}).WithContext(context.Background())}
+		req := &Request{Raw: (&stdhttp.Request{RemoteAddr: remote, Header: stdhttp.Header{}}).WithContext(context.Background())}
 		if got := ClientIP(req); got != want {
 			t.Errorf("%s: got %q want %q", remote, got, want)
 		}

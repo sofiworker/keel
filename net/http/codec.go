@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 
 	"github.com/sofiworker/keel/net/http/wire"
 )
@@ -43,16 +43,44 @@ func (f OutputFunc[O]) Encode(ctx context.Context, resp *Response, v O) error {
 	return f(ctx, resp, v)
 }
 
+// MediaTyped 允许编解码器为路由元数据和 OpenAPI 声明支持的媒体类型。
+// MediaTyped lets a codec publish its supported media types for Routes and OpenAPI.
+type MediaTyped interface {
+	MediaTypes() []string
+}
+
+type codecMedia []string
+
+func (m codecMedia) MediaTypes() []string { return append([]string(nil), m...) }
+
+type mediaInput[T BodyConstraint] struct {
+	InputFunc[T]
+	codecMedia
+}
+
+type mediaOutput[O ResponseConstraint] struct {
+	OutputFunc[O]
+	codecMedia
+}
+
+func withInputMedia[T BodyConstraint](in InputFunc[T], media ...string) Input[T] {
+	return mediaInput[T]{in, media}
+}
+
+func withOutputMedia[O ResponseConstraint](out OutputFunc[O], media ...string) Output[O] {
+	return mediaOutput[O]{out, media}
+}
+
 // These values are shared like gin's render package. The slices are installed
 // only for framework-owned content types; callers that mutate the raw header
-// map assume responsibility for that mutation, just as with http.Header itself.
+// map assume responsibility for that mutation, just as with stdhttp.Header itself.
 var (
 	jsonContentTypeHeader = []string{"application/json; charset=utf-8"}
 	xmlContentTypeHeader  = []string{"application/xml; charset=utf-8"}
 	textContentTypeHeader = []string{"text/plain; charset=utf-8"}
 )
 
-func setContentTypeHeader(h http.Header, contentType string) {
+func setContentTypeHeader(h stdhttp.Header, contentType string) {
 	switch contentType {
 	case "application/json; charset=utf-8":
 		h["Content-Type"] = jsonContentTypeHeader
@@ -71,11 +99,11 @@ func setContentTypeHeader(h http.Header, contentType string) {
 // missing header passes); empty bodies, unknown fields and trailing content are rejected.
 // Errors map like ReadJSON.
 func JSONInput[T BodyConstraint]() Input[T] {
-	return InputFunc[T](func(_ context.Context, req *Request) (T, error) {
+	return withInputMedia(func(_ context.Context, req *Request) (T, error) {
 		var v T
 		err := ReadJSON(req, &v)
 		return v, err
-	})
+	}, wire.ContentTypeJSON)
 }
 
 // xmlMediaTypes 是 XMLInput 接受的 media-type 集合。
@@ -88,7 +116,7 @@ var xmlMediaTypes = []string{wire.ContentTypeXML, "text/xml"}
 // (a missing header passes); empty bodies and trailing content are rejected. The
 // 415/413/400 mapping matches JSONInput.
 func XMLInput[T BodyConstraint]() Input[T] {
-	return InputFunc[T](func(_ context.Context, req *Request) (T, error) {
+	return withInputMedia(func(_ context.Context, req *Request) (T, error) {
 		var v T
 		ct := req.Raw.Header.Get("Content-Type")
 		if !wire.ContentTypeIn(ct, xmlMediaTypes) {
@@ -96,7 +124,7 @@ func XMLInput[T BodyConstraint]() Input[T] {
 		}
 		err := wire.DecodeXML(req.Raw.Body, &v, req.Raw.ContentLength, wire.RequireBody())
 		return v, bodyDecodeError(err)
-	})
+	}, xmlMediaTypes...)
 }
 
 // JSONOutput 返回 JSON 输出：200，Content-Type 为 application/json; charset=utf-8。
@@ -104,29 +132,29 @@ func XMLInput[T BodyConstraint]() Input[T] {
 // JSONOutput returns a JSON output: 200 with application/json; charset=utf-8. Encoding
 // happens before anything is written, so a failure never leaves a half-written response.
 func JSONOutput[O ResponseConstraint]() Output[O] {
-	return OutputFunc[O](func(_ context.Context, resp *Response, v O) error {
-		return writeJSON(resp, http.StatusOK, v)
-	})
+	return withOutputMedia(func(_ context.Context, resp *Response, v O) error {
+		return writeJSON(resp, stdhttp.StatusOK, v)
+	}, wire.ContentTypeJSON)
 }
 
 // XMLOutput 返回 XML 输出：200，Content-Type 为 application/xml; charset=utf-8。
 // XMLOutput returns an XML output: 200 with application/xml; charset=utf-8.
 func XMLOutput[O ResponseConstraint]() Output[O] {
-	return OutputFunc[O](func(_ context.Context, resp *Response, v O) error {
+	return withOutputMedia(func(_ context.Context, resp *Response, v O) error {
 		data, err := xml.Marshal(v)
 		if err != nil {
-			return fmt.Errorf("ghttp: encode XML response: %w", err)
+			return fmt.Errorf("http: encode XML response: %w", err)
 		}
-		return writeBody(resp, http.StatusOK, "application/xml; charset=utf-8", data)
-	})
+		return writeBody(resp, stdhttp.StatusOK, "application/xml; charset=utf-8", data)
+	}, wire.ContentTypeXML)
 }
 
 // TextOutput 返回纯文本输出：200，Content-Type 为 text/plain; charset=utf-8。
 // TextOutput returns a plain-text output: 200 with text/plain; charset=utf-8.
 func TextOutput() Output[string] {
-	return OutputFunc[string](func(_ context.Context, resp *Response, v string) error {
-		return writeBody(resp, http.StatusOK, "text/plain; charset=utf-8", []byte(v))
-	})
+	return withOutputMedia(func(_ context.Context, resp *Response, v string) error {
+		return writeBody(resp, stdhttp.StatusOK, "text/plain; charset=utf-8", []byte(v))
+	}, "text/plain")
 }
 
 // writeJSON 序列化后再写出 JSON 响应。
@@ -134,7 +162,7 @@ func TextOutput() Output[string] {
 func writeJSON(resp *Response, status int, data any) error {
 	body, err := json.Marshal(data)
 	if err != nil {
-		return fmt.Errorf("ghttp: encode JSON response: %w", err)
+		return fmt.Errorf("http: encode JSON response: %w", err)
 	}
 	return writeBody(resp, status, "application/json; charset=utf-8", body)
 }
@@ -159,5 +187,5 @@ func writeBody(resp *Response, status int, contentType string, body []byte) erro
 // bodyAllowed 报告该状态码是否允许响应体。
 // bodyAllowed reports whether the status permits a response body.
 func bodyAllowed(status int) bool {
-	return status >= 200 && status != http.StatusNoContent && status != http.StatusNotModified
+	return status >= 200 && status != stdhttp.StatusNoContent && status != stdhttp.StatusNotModified
 }

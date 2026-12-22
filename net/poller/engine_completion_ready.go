@@ -59,7 +59,7 @@ func (c *readyCompletion) Submit(op Op, cb func(Result)) (uint64, error) {
 		return 0, ErrClosed
 	}
 	if op.Kind != OpRead && op.Kind != OpWrite && op.Kind != OpTimeout {
-		return 0, fmt.Errorf("gpoller: op kind %d: %w", op.Kind, ErrNotSupported)
+		return 0, fmt.Errorf("poller: op kind %d: %w", op.Kind, ErrNotSupported)
 	}
 	c.nextID++
 	p := &pendingIO{id: c.nextID, op: op, cb: cb}

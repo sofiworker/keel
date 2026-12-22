@@ -1,4 +1,4 @@
-package glog
+package log
 
 // Level 日志级别
 type Level int8

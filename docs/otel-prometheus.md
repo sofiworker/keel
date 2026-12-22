@@ -10,7 +10,7 @@ start an HTTP server or modify global registries/providers.
 
 ```go
 import (
-    gotel "github.com/sofiworker/keel/otel"
+    otel "github.com/sofiworker/keel/otel"
     oteladapter "github.com/sofiworker/keel/otel/adapters/otel"
     "github.com/sofiworker/keel/otel/adapters/otelprometheus"
 )
@@ -19,17 +19,17 @@ provider, err := otelprometheus.New(ctx,
     otelprometheus.WithProviderOptions(
         oteladapter.WithServiceName("orders"),
         oteladapter.WithServiceVersion("1.2.3"),
-        oteladapter.WithResourceAttributes(gotel.KV("deployment.environment.name", "development")),
+        oteladapter.WithResourceAttributes(otel.KV("deployment.environment.name", "development")),
     ),
 )
 if err != nil {
     return err
 }
-counter, err := provider.Counter("http.requests", gotel.WithAttributeKeys("method", "route"))
+counter, err := provider.Counter("http.requests", otel.WithAttributeKeys("method", "route"))
 if err != nil {
     return err
 }
-counter.Increment(ctx, gotel.KV("method", "GET"), gotel.KV("route", "/orders/:id"))
+counter.Increment(ctx, otel.KV("method", "GET"), otel.KV("route", "/orders/:id"))
 mux.Handle("/metrics", provider.Handler())
 ```
 

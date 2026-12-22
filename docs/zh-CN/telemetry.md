@@ -18,7 +18,7 @@
 | `github.com/sofiworker/keel/otel/adapters/otlp` | 托管 OTel tracing / metrics，经 OTLP HTTP/gRPC 导出到 Jaeger、Collector 等 | 是，依赖 OTel 与 OTLP exporter，不依赖 Prometheus |
 | `github.com/sofiworker/keel/otel/adapters/otelprometheus` | 托管 OTel metrics、Prometheus exporter 与抓取 handler | 是，依赖 OTel 与 Prometheus，不依赖 OTLP exporter |
 
-与 Rust 的独立 crate 类似，每个后端目录有自己的 `go.mod` / `go.sum`。根 module 不 require 后端模块；只使用 `gotel` 的项目不会因此引入厂商 SDK。Go 的 build tag 无法实现这层隔离：`go mod tidy` 会检查带自定义 tag 的代码，所以后端采用 module 边界。
+与 Rust 的独立 crate 类似，每个后端目录有自己的 `go.mod` / `go.sum`。根 module 不 require 后端模块；只使用 `otel` 的项目不会因此引入厂商 SDK。Go 的 build tag 无法实现这层隔离：`go mod tidy` 会检查带自定义 tag 的代码，所以后端采用 module 边界。
 
 现有 SDK 可以通过 [OTel](otel-adapter.md) 的 `NewTracer` / `NewMeter` 借用；其生命周期仍由应用负责。需要托管 SDK 时，使用 `otel.NewProvider` 或下列开箱即用模块：
 
@@ -28,7 +28,7 @@
 
 所有托管 Provider 共享 `WithServiceName`、`WithServiceVersion`、`WithResourceAttributes`、`WithSamplingRatio` 等选项，提供 `ForceFlush(ctx)` 和幂等的 `Shutdown(ctx)`，不修改全局 provider。应用退出时使用新的、带超时的 context 调用 Shutdown，让待发送数据完成导出。`Flusher` 是核心中的可选能力接口。
 
-可组合 OTLP Tracer 与 OTel/原生 Prometheus Meter；同一应用分别关闭其拥有的 Provider。核心契约覆盖 tracing 和四类同步指标；native OTel span links、异步指标和 View 可通过托管 Provider 的 `TracerProvider()` / `MeterProvider()` 使用。日志信号没有纳入当前 gotel 契约。
+可组合 OTLP Tracer 与 OTel/原生 Prometheus Meter；同一应用分别关闭其拥有的 Provider。核心契约覆盖 tracing 和四类同步指标；native OTel span links、异步指标和 View 可通过托管 Provider 的 `TracerProvider()` / `MeterProvider()` 使用。日志信号没有纳入当前 otel 契约。
 
 ## 指标契约
 
@@ -43,29 +43,29 @@
 
 ```go
 requests, err := meter.Counter("http.requests",
-    gotel.WithDescription("Completed requests"),
-    gotel.WithAttributeKeys("method", "route"),
+    otel.WithDescription("Completed requests"),
+    otel.WithAttributeKeys("method", "route"),
 )
 if err != nil {
     return err
 }
-requests.Increment(ctx, gotel.KV("method", "GET"), gotel.KV("route", "/users/:id"))
+requests.Increment(ctx, otel.KV("method", "GET"), otel.KV("route", "/users/:id"))
 ```
 
 使用 `WithUnit`、`WithDescription`、`WithAttributeKeys`、`WithHistogramBoundaries` 配置指标。所有属性键须在创建时声明：未声明的属性被忽略，缺失属性的值为 `""`，重复属性取最后一个值。这让 Prometheus 的固定标签与 OTel 的属性模型保持一致；避免使用原始 URL、用户 ID 等高基数属性。`KeyValue.Value` 可使用字符串、布尔值、整数、浮点数及其切片；OTel 保留支持的值类型，其他值使用 `fmt.Sprint` 转换，Prometheus 标签统一转为字符串。
 
-创建指标返回 `(Instrument, error)`；配置错误可通过 `errors.Is(err, gotel.ErrInvalidInstrument)` 判断。直方图桶边界必须有限且严格递增；未配置时使用后端默认值。Span 选项使用 `WithSpanKind`、`WithSpanAttributes`、`WithSpanStartTime` / `WithSpanEndTime`，不透传厂商 SDK 选项。
+创建指标返回 `(Instrument, error)`；配置错误可通过 `errors.Is(err, otel.ErrInvalidInstrument)` 判断。直方图桶边界必须有限且严格递增；未配置时使用后端默认值。Span 选项使用 `WithSpanKind`、`WithSpanAttributes`、`WithSpanStartTime` / `WithSpanEndTime`，不透传厂商 SDK 选项。
 
 ## 兼容性与开发
 
 根模块和原生 `prometheus` 适配器要求 Go 1.25.12+；`otel`、`otlp` 和 `otelprometheus` 适配器因 OpenTelemetry v1.47 依赖要求 Go 1.26.0+。CI 分别使用各模块最低支持的 Go 版本及最新稳定版验证。
 
-本次为破坏性 API 调整：`Meter` 各创建方法增加 `error` 返回值，增加 `UpDownCounter`；原来的任意类型 option 改为类型明确的函数选项。HTTP `Metrics` 也改为返回 `(ghttp.Middleware, error)`，必须在启动服务前处理创建错误。
+本次为破坏性 API 调整：`Meter` 各创建方法增加 `error` 返回值，增加 `UpDownCounter`；原来的任意类型 option 改为类型明确的函数选项。HTTP `Metrics` 也改为返回 `(http.Middleware, error)`，必须在启动服务前处理创建错误。
 
 根目录 `go test ./...` 不进入嵌套 module。分别检查：
 
 ```sh
-go test ./otel ./net/http/adapters/gotel
+go test ./otel ./net/http/adapters/otel
 make check-adapters
 ```
 

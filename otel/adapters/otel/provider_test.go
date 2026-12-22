@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	api "go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -74,7 +74,7 @@ func TestProviderExportsResourcesAndNativeCapabilities(t *testing.T) {
 	spans, metrics := &spanSink{}, &metricSink{}
 	reader := sdkmetric.NewPeriodicReader(metrics, sdkmetric.WithInterval(time.Hour))
 	globalTracer, globalMeter := api.GetTracerProvider(), api.GetMeterProvider()
-	attrs := []gotel.KeyValue{gotel.KV("deployment.environment.name", "test")}
+	attrs := []keelotel.KeyValue{keelotel.KV("deployment.environment.name", "test")}
 	resourceOption := WithResourceAttributes(attrs...)
 	attrs[0].Value = "mutated"
 	p, err := NewProvider(ctx, nil, WithServiceName("checkout"), WithServiceVersion("1.2.3"),
@@ -156,7 +156,7 @@ func TestProviderInstrumentationScope(t *testing.T) {
 		opts []ProviderOption
 		want string
 	}{
-		{name: "default", want: "github.com/sofiworker/keel/gotel"},
+		{name: "default", want: "github.com/sofiworker/keel/otel"},
 		{name: "custom", opts: []ProviderOption{WithInstrumentationName("example/custom")}, want: "example/custom"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

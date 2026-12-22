@@ -5,7 +5,7 @@
 [源码](../../net/poller/) · `github.com/sofiworker/keel/net/poller`
 
 Poller 提供就绪与完成引擎、环形缓冲和时间轮，仅依赖标准库与 `golang.org/x/sys`。
-可独立使用，也可通过 `gnet.WithEngine` 将引擎传入 [TCP reactor](networking.md)。
+可独立使用，也可通过 `net.WithEngine` 将引擎传入 [TCP reactor](networking.md)。
 
 ## 引擎
 

@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"encoding"
 	"encoding/json"
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 	"reflect"
 	"regexp"
 	"strings"
@@ -84,7 +84,7 @@ func OpenAPI(s *Server, opts ...OpenAPIOption) ([]byte, error) {
 // is open-ended and a map mirrors the spec without extra types.
 func OpenAPIDocument(s *Server, opts ...OpenAPIOption) (map[string]any, error) {
 	if s == nil {
-		return nil, fmt.Errorf("ghttp: OpenAPI requires a non-nil server")
+		return nil, fmt.Errorf("http: OpenAPI requires a non-nil server")
 	}
 	cfg := oaNewConfig(opts)
 	b := newOABuilder()
@@ -144,7 +144,7 @@ func OpenAPIRoute(path string, s *Server, opts ...OpenAPIOption) Route {
 		body []byte
 		err  error
 	)
-	return Raw(http.MethodGet, path, func(_ context.Context, _ *Request, resp *Response) error {
+	return Raw(stdhttp.MethodGet, path, func(_ context.Context, _ *Request, resp *Response) error {
 		once.Do(func() { body, err = OpenAPI(s, opts...) })
 		if err != nil {
 			return err
@@ -475,9 +475,7 @@ func (b *oaBuilder) operation(r RouteInfo, pathParams []string, errRef map[strin
 	if r.BodyType != nil {
 		op["requestBody"] = map[string]any{
 			"required": true,
-			"content": map[string]any{
-				"application/json": map[string]any{"schema": b.schema(r.BodyType)},
-			},
+			"content":  oaContent(r.RequestMediaTypes, b.schema(r.BodyType)),
 		}
 	}
 	responses := b.responses(r)
@@ -491,13 +489,24 @@ func (b *oaBuilder) operation(r RouteInfo, pathParams []string, errRef map[strin
 	return op
 }
 
+func oaContent(media []string, schema map[string]any) map[string]any {
+	if len(media) == 0 {
+		media = []string{"application/json"}
+	}
+	content := make(map[string]any, len(media))
+	for _, mt := range media {
+		content[mt] = map[string]any{"schema": schema}
+	}
+	return content
+}
+
 // responses 按路由形态构造成功响应。
 // responses builds the success responses for a route's kind.
 func (b *oaBuilder) responses(r RouteInfo) map[string]any {
-	jsonResp := func(desc string, s map[string]any) map[string]any {
+	contentResponse := func(desc string, s map[string]any) map[string]any {
 		return map[string]any{
 			"description": desc,
-			"content":     map[string]any{"application/json": map[string]any{"schema": s}},
+			"content":     oaContent(r.ResponseMediaTypes, s),
 		}
 	}
 	noContent := func() map[string]any {
@@ -515,7 +524,7 @@ func (b *oaBuilder) responses(r RouteInfo) map[string]any {
 		return noContent()
 	}
 	t := oaDeref(r.ResultType)
-	if t.PkgPath() == oaPkgPath {
+	if len(r.ResponseMediaTypes) == 0 && t.PkgPath() == oaPkgPath {
 		switch {
 		case t == oaNoContentType:
 			return noContent()
@@ -535,10 +544,10 @@ func (b *oaBuilder) responses(r RouteInfo) map[string]any {
 			}}
 		case strings.HasPrefix(t.Name(), "Reply["):
 			if f, ok := t.FieldByName("Body"); ok {
-				return map[string]any{"200": jsonResp(
+				return map[string]any{"200": contentResponse(
 					"OK (status code may be customized via Reply.Status)", b.schema(f.Type))}
 			}
 		}
 	}
-	return map[string]any{"200": jsonResp("OK", b.schema(t))}
+	return map[string]any{"200": contentResponse("OK", b.schema(t))}
 }

@@ -1,6 +1,6 @@
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly || windows || aix || solaris
 
-package gnet_test
+package net_test
 
 import (
 	"context"
@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/net"
-	"github.com/sofiworker/keel/net/http"
+	keelnet "github.com/sofiworker/keel/net"
+	keelhttp "github.com/sofiworker/keel/net/http"
 	"github.com/sofiworker/keel/net/http/client"
 	"github.com/sofiworker/keel/net/poller"
 )
 
 func TestHTTPWithPoller(t *testing.T) {
 	type reply struct{ Message string }
-	server := ghttp.NewServer()
-	route := ghttp.Get("/hello", func(context.Context, ghttp.RequestOf[ghttp.NoDataType]) (reply, error) {
+	server := keelhttp.NewServer()
+	route := keelhttp.Get("/hello", func(context.Context, keelhttp.RequestOf[keelhttp.NoDataType]) (reply, error) {
 		return reply{Message: "hello"}, nil
 	})
 	if err := server.Register(route); err != nil {
@@ -31,7 +31,7 @@ func TestHTTPWithPoller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln, err := gnet.Listen("127.0.0.1:0", gnet.WithEngine(engine))
+	ln, err := keelnet.Listen("127.0.0.1:0", keelnet.WithEngine(engine))
 	if err != nil {
 		_ = engine.Close()
 		t.Fatal(err)

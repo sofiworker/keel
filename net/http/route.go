@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 	"reflect"
 	"sync"
 )
@@ -24,7 +24,8 @@ type Route struct {
 
 	// compiledHandler 是已编译的处理器；build 为 nil 时直接使用（内部与测试使用）
 	// compiledHandler is a precompiled handler, used as-is when build is nil (internal/tests)
-	compiledHandler Handler
+	compiledHandler   Handler
+	compiledBodyLimit int64
 
 	// build 按合并后的选项编译处理器
 	// build compiles the handler from the merged options
@@ -87,7 +88,7 @@ type routeOptions struct {
 func (o *routeOptions) apply(opts []Option) {
 	for _, opt := range opts {
 		if opt == nil {
-			o.setErr(fmt.Errorf("ghttp: nil route option"))
+			o.setErr(fmt.Errorf("http: nil route option"))
 			continue
 		}
 		opt(o)
@@ -108,7 +109,7 @@ func WithMiddleware(middleware ...Middleware) Option {
 	return func(o *routeOptions) {
 		for _, m := range middleware {
 			if m == nil {
-				o.setErr(fmt.Errorf("ghttp: nil middleware"))
+				o.setErr(fmt.Errorf("http: nil middleware"))
 				return
 			}
 		}
@@ -116,11 +117,11 @@ func WithMiddleware(middleware ...Middleware) Option {
 	}
 }
 
-// WithBodyLimit 设置路由的请求体上限（字节），覆盖 Server 的 WithMaxBodyBytes；n<0 表示不限，
-// n==0 表示沿用 Server 默认值。超限时读取 body 返回 *http.MaxBytesError，映射为 413。
-// WithBodyLimit sets the route's request-body limit in bytes, overriding the server's
+// WithBodyLimit 限制路由请求体解压前的字节数，覆盖 Server 的 WithMaxBodyBytes。n<0 表示不限，
+// n==0 表示沿用 Server 默认值。超限时读取 body 返回 *stdhttp.MaxBytesError，映射为 413。
+// WithBodyLimit caps wire bytes before decompression, overriding the server's
 // WithMaxBodyBytes; n<0 means unlimited and n==0 inherits the server default. Reading past
-// the limit yields *http.MaxBytesError, mapped to 413.
+// the limit yields *stdhttp.MaxBytesError, mapped to 413.
 func WithBodyLimit(n int64) Option {
 	return func(o *routeOptions) { o.bodyLimit = n }
 }
@@ -138,7 +139,7 @@ func WithUnlimitedBody() Option {
 func WithInput[T BodyConstraint](in Input[T]) Option {
 	return func(o *routeOptions) {
 		if in == nil {
-			o.setErr(fmt.Errorf("ghttp: nil Input"))
+			o.setErr(fmt.Errorf("http: nil Input"))
 			return
 		}
 		o.input = in
@@ -153,7 +154,7 @@ func WithInput[T BodyConstraint](in Input[T]) Option {
 func WithOutput[O ResponseConstraint](out Output[O]) Option {
 	return func(o *routeOptions) {
 		if out == nil {
-			o.setErr(fmt.Errorf("ghttp: nil Output"))
+			o.setErr(fmt.Errorf("http: nil Output"))
 			return
 		}
 		o.output = out
@@ -168,7 +169,7 @@ func resolveInput[T BodyConstraint](o routeOptions) (Input[T], error) {
 		var ok bool
 		if in, ok = o.input.(Input[T]); !ok {
 			var zero T
-			return nil, fmt.Errorf("ghttp: WithInput type %T does not match body type %T", o.input, zero)
+			return nil, fmt.Errorf("http: WithInput type %T does not match body type %T", o.input, zero)
 		}
 	}
 	return validatingInput(in, o.validators), nil
@@ -183,7 +184,7 @@ func resolveOutput[O ResponseConstraint](o routeOptions) (Output[O], error) {
 	out, ok := o.output.(Output[O])
 	if !ok {
 		var zero O
-		return nil, fmt.Errorf("ghttp: WithOutput type %T does not match result type %T", o.output, zero)
+		return nil, fmt.Errorf("http: WithOutput type %T does not match result type %T", o.output, zero)
 	}
 	return out, nil
 }
@@ -233,7 +234,7 @@ func compileEndpoint[T BodyConstraint, O ResponseConstraint](endpoint Endpoint[T
 // compileAction compiles Action[T] into a Handler that answers 204 on success.
 func compileAction[T BodyConstraint](action Action[T], o routeOptions) (Handler, error) {
 	if o.output != nil {
-		return nil, fmt.Errorf("ghttp: WithOutput is not applicable to actions")
+		return nil, fmt.Errorf("http: WithOutput is not applicable to actions")
 	}
 	in, err := resolveInput[T](o)
 	if err != nil {
@@ -260,7 +261,7 @@ func compileAction[T BodyConstraint](action Action[T], o routeOptions) (Handler,
 		if err != nil {
 			return err
 		}
-		resp.WriteHeader(http.StatusNoContent)
+		resp.WriteHeader(stdhttp.StatusNoContent)
 		return nil
 	}, nil
 }
@@ -271,7 +272,7 @@ func writeResult(ctx context.Context, req *Request, resp *Response, result any) 
 	if r, ok := asResponder(result); ok {
 		return r.respond(ctx, req, resp)
 	}
-	return writeJSON(resp, http.StatusOK, result)
+	return writeJSON(resp, stdhttp.StatusOK, result)
 }
 
 // validateBodyType 验证 Body 类型是否合法：结构体、结构体指针或 NoDataType。

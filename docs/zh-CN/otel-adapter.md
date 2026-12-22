@@ -4,7 +4,7 @@
 
 [源码](../../otel/adapters/otel/) · `github.com/sofiworker/keel/otel/adapters/otel`
 
-独立 Go module：可以借用调用方已有的 OpenTelemetry `trace.Tracer` / `metric.Meter`，也可以创建拥有 SDK 生命周期的 Provider。只有显式使用此 module 才引入 OTel 依赖；核心 `gotel` 不依赖本模块，本模块不依赖 OTLP/Prometheus exporter。
+独立 Go module：可以借用调用方已有的 OpenTelemetry `trace.Tracer` / `metric.Meter`，也可以创建拥有 SDK 生命周期的 Provider。只有显式使用此 module 才引入 OTel 依赖；核心 `otel` 不依赖本模块，本模块不依赖 OTLP/Prometheus exporter。
 
 要求 Go 1.26.0+（OpenTelemetry v1.47 的最低版本）。
 
@@ -25,13 +25,13 @@ meter, err := oteladapter.NewMeter(meterProvider.Meter("my-service"))
 if err != nil {
     return err
 }
-requests, err := meter.Counter("http.requests", gotel.WithAttributeKeys("method"))
+requests, err := meter.Counter("http.requests", otel.WithAttributeKeys("method"))
 if err != nil {
     return err
 }
-ctx, span := tracer.Start(ctx, "request", gotel.WithSpanKind(gotel.SpanKindServer))
+ctx, span := tracer.Start(ctx, "request", otel.WithSpanKind(otel.SpanKindServer))
 defer span.End()
-requests.Increment(ctx, gotel.KV("method", "GET"))
+requests.Increment(ctx, otel.KV("method", "GET"))
 ```
 
 默认使用 W3C Trace Context + Baggage 传播，不修改全局 provider / propagator。可以用 `WithPropagator` 注入其他传播协议。`SpanContext.Serialize` 输出 W3C traceparent / tracestate；跨 adapter 的显式 Inject 使用公共 TraceID / SpanID / IsSampled，只有原生包装上下文保留完整 tracestate。
@@ -44,7 +44,7 @@ Counter、UpDownCounter、Histogram、Gauge 分别映射到 OTel Float64 instrum
 provider, err := oteladapter.NewProvider(ctx,
     oteladapter.WithServiceName("orders"),
     oteladapter.WithServiceVersion("1.2.3"),
-    oteladapter.WithResourceAttributes(gotel.KV("deployment.environment.name", "production")),
+    oteladapter.WithResourceAttributes(otel.KV("deployment.environment.name", "production")),
     oteladapter.WithSamplingRatio(0.1),
     oteladapter.WithTraceExporter(spanExporter),
     oteladapter.WithMetricReader(metricReader),
@@ -52,7 +52,7 @@ provider, err := oteladapter.NewProvider(ctx,
 if err != nil {
     return err
 }
-// provider 同时实现 gotel.Provider / gotel.Flusher。
+// provider 同时实现 otel.Provider / otel.Flusher。
 // 提交数据后，可用 provider.ForceFlush(ctx) 主动触发导出。
 // 退出时用新的、带超时的 context 调用 provider.Shutdown(ctx)。
 ```
@@ -65,6 +65,6 @@ if err != nil {
 
 需要现成 exporter 时使用独立的 [OTLP](otlp.md)（Jaeger/Collector）或 [OTel Prometheus](otel-prometheus.md) module。
 
-初始化参数错误可判断 `errors.Is(err, oteladapter.ErrInvalidConfig)`；显式 Inject 的非法 ID 可判断 `ErrInvalidSpanContext`；指标配置错误沿用 `gotel.ErrInvalidInstrument`，SDK 创建错误保留错误链。
+初始化参数错误可判断 `errors.Is(err, oteladapter.ErrInvalidConfig)`；显式 Inject 的非法 ID 可判断 `ErrInvalidSpanContext`；指标配置错误沿用 `otel.ErrInvalidInstrument`，SDK 创建错误保留错误链。
 
 在对应源码模块目录执行 `go mod tidy`、`go vet ./...`、`go test ./...`；发布与版本要求见 [核心文档](telemetry.md#兼容性与开发)。当前父 module 的 v0.0.0 + replace 仅供本地联调，发布前必须改为实际已发布版本。

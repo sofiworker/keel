@@ -4,7 +4,7 @@
 
 [Source](../retry/) · `github.com/sofiworker/keel/retry`
 
-`gretry` provides a comprehensive and flexible retry mechanism: multiple strategies, configurable backoff, jitter options and callback hooks.
+`retry` provides a comprehensive and flexible retry mechanism: multiple strategies, configurable backoff, jitter options and callback hooks.
 
 ## Features
 
@@ -28,7 +28,7 @@ go get github.com/sofiworker/keel/retry
 ### Basic Usage
 
 ```go
-result := gretry.DoWithDefault(context.Background(), func() error {
+result := retry.DoWithDefault(context.Background(), func() error {
 	// your operation
 	return nil // or return an error to retry
 })
@@ -43,19 +43,19 @@ if result.Success {
 ### Custom Configuration
 
 ```go
-options := gretry.NewErrorHandlingOptions(
-	gretry.WithMaxRetries(5),
-	gretry.WithRetryDelay(1*time.Second),
-	gretry.WithMaxRetryDelay(30*time.Second),
-	gretry.WithRetryStrategy(gretry.RetryStrategyExponential),
-	gretry.WithBackoffMultiplier(2.0),
-	gretry.WithJitter(gretry.JitterEqual, 0.1),
-	gretry.WithShouldRetry(func(err error) bool {
+options := retry.NewErrorHandlingOptions(
+	retry.WithMaxRetries(5),
+	retry.WithRetryDelay(1*time.Second),
+	retry.WithMaxRetryDelay(30*time.Second),
+	retry.WithRetryStrategy(retry.RetryStrategyExponential),
+	retry.WithBackoffMultiplier(2.0),
+	retry.WithJitter(retry.JitterEqual, 0.1),
+	retry.WithShouldRetry(func(err error) bool {
 		return err != nil && strings.Contains(err.Error(), "temporary")
 	}),
 )
 
-result := gretry.Do(context.Background(), func() error { return nil }, options)
+result := retry.Do(context.Background(), func() error { return nil }, options)
 ```
 
 ### Context Cancellation
@@ -64,10 +64,10 @@ result := gretry.Do(context.Background(), func() error { return nil }, options)
 ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 defer cancel()
 
-result := gretry.Do(ctx, func() error {
+result := retry.Do(ctx, func() error {
 	time.Sleep(2 * time.Second)
 	return nil
-}, gretry.DefaultErrorHandlingOptions)
+}, retry.DefaultErrorHandlingOptions)
 ```
 
 ## Configuration Options
@@ -83,4 +83,4 @@ result := gretry.Do(ctx, func() error {
 | `JitterFactor` | jitter factor | 0.0 |
 | `Timeout` | overall timeout | 0 (disabled) |
 
-More usage examples are in `gretry`'s tests (`retry_test.go`).
+More usage examples are in `retry`'s tests (`retry_test.go`).

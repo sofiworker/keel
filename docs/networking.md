@@ -12,12 +12,12 @@ refers to the Go standard library. For upgrades, see the [import mapping](migrat
 
 | Relative path | Purpose |
 | --- | --- |
-| [`net`](../net/) | TCP reactor, protocol detection and a standard-library-compatible listener (package `gnet`) |
+| [`net`](../net/) | TCP reactor, protocol detection and a standard-library-compatible listener (package `net`) |
 | [`net/poller`](poller.md) | Readiness and completion engines, ring buffer and timing wheel |
-| [`net/http`](http.md) | HTTP server, routing and middleware (package `ghttp`) |
+| [`net/http`](http.md) | HTTP server, routing and middleware (package `http`) |
 | [`net/http/client`](http-client.md) | HTTP requests, retries and streaming responses |
 | [`net/http/wire`](http-wire.md) | Shared decoding, media types, SSE and status codes |
-| [`net/http/adapters/gotel`](http-telemetry.md) | HTTP tracing and metrics middleware |
+| [`net/http/adapters/otel`](http-telemetry.md) | HTTP tracing and metrics middleware |
 | [`net/resolver`](dns.md) | DNS resolvers and resolv.conf parsing |
 | [`net/stream/actor`](../net/stream/actor/) | One worker per connection with a serial mailbox |
 | [`net/stream/codec`](../net/stream/codec/) | Length-field, delimiter, line, fixed-length and HTTP framers |
@@ -147,7 +147,7 @@ close their input. `Writer.Close` flushes buffers and closes an underlying
 Concurrent writes require caller synchronization. Future format implementations
 and dispatch belong in this package, sharing the reader, writer, and packet API.
 
-**Migration (breaking change):** `gnet/pcapng` has been removed. Import `github.com/sofiworker/keel/net/capture/pcap`;
+**Migration (breaking change):** `net/pcapng` has been removed. Import `github.com/sofiworker/keel/net/capture/pcap`;
 `NewReader` now returns `(*Reader, error)`. Add `WithFormat(FormatPCAPNG)` when
 creating a pcapng writer, and replace `WritePacket(id, data, ts, opts...)` with
 `WritePacket(&pcap.Packet{InterfaceID: id, Data: data, Timestamp: ts, Options: opts})`.
@@ -165,31 +165,31 @@ package main
 import (
     "time"
 
-    gnet "github.com/sofiworker/keel/net"
+    net "github.com/sofiworker/keel/net"
 )
 
 type echo struct{}
 
-func (echo) OnBoot(_ *gnet.Server) error { return nil }
-func (echo) OnOpen(c gnet.Conn) ([]byte, gnet.Action) {
-    return nil, gnet.ActionNone
+func (echo) OnBoot(_ *net.Server) error { return nil }
+func (echo) OnOpen(c net.Conn) ([]byte, net.Action) {
+    return nil, net.ActionNone
 }
-func (echo) OnTraffic(c gnet.Conn) gnet.Action {
+func (echo) OnTraffic(c net.Conn) net.Action {
     buf := make([]byte, 4096)
     n, err := c.Read(buf)
     if err != nil {
-        return gnet.ActionClose
+        return net.ActionClose
     }
     if _, err := c.Write(buf[:n]); err != nil {
-        return gnet.ActionClose
+        return net.ActionClose
     }
-    return gnet.ActionNone
+    return net.ActionNone
 }
-func (echo) OnClose(gnet.Conn, error)                       {}
-func (echo) OnTick() (time.Duration, gnet.Action)           { return time.Second, gnet.ActionNone }
+func (echo) OnClose(net.Conn, error)                       {}
+func (echo) OnTick() (time.Duration, net.Action)           { return time.Second, net.ActionNone }
 
 func main() {
-    s := gnet.New(echo{})
+    s := net.New(echo{})
     _ = s.Serve(":9000")
 }
 ```
@@ -200,23 +200,23 @@ See the [server tests](../net/server_test.go) and [echo benchmarks](../net/echo_
 
 ```go
 // Supply a readiness engine. The Windows reactor dispatches via Wake.
-s := gnet.New(h, gnet.WithEngine(eng))
+s := net.New(h, net.WithEngine(eng))
 
 // Use busy polling on a server with a built-in epoll or kqueue engine.
-busy := gnet.New(h, gnet.WithPollInterval(0))
+busy := net.New(h, net.WithPollInterval(0))
 ```
 
 
 ## Serving HTTP with Listen
 
-`gnet.Listen` returns a standard `net.Listener`. Pass it to `http.Server.Serve`
-or to the Keel server's `ghttp.Server.ServeContext`. To supply a specific engine,
-pass `gnet.WithEngine(engine)` to `gnet.Listen`. The [HTTP round-trip test](../net/http_test.go)
+`net.Listen` returns a standard `net.Listener`. Pass it to `http.Server.Serve`
+or to the Keel server's `http.Server.ServeContext`. To supply a specific engine,
+pass `net.WithEngine(engine)` to `net.Listen`. The [HTTP round-trip test](../net/http_test.go)
 uses `net/poller`, the Keel server and the client on a loopback socket.
 
 ```go
 // The listener uses the platform reactor and implements net.Listener.
-ln, err := gnet.Listen(":8080")
+ln, err := net.Listen(":8080")
 if err != nil {
     log.Fatal(err)
 }
@@ -227,7 +227,7 @@ _ = httpSrv.Serve(ln) // consumed directly by net/http
 
 ## Benchmarks
 
-`go test -bench 'Echo' ./net/` compares the gnet reactor against stdlib net
+`go test -bench 'Echo' ./net/` compares the net reactor against stdlib net
 echo round trips. Note: under virtualization kernel thread wakeups can cost
 tens of µs and inflate the blocking engine's round trips (the engine's own
 wake path is ~2.5µs, see `WithPollInterval(0)`); real hardware wakes in µs.

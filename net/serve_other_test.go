@@ -1,13 +1,13 @@
 //go:build windows || aix || solaris
 
-package gnet
+package net
 
 import (
 	"bytes"
 	"context"
 	"errors"
 	"io"
-	"net"
+	stdnet "net"
 	"testing"
 	"time"
 
@@ -16,7 +16,7 @@ import (
 
 type runtimeHandler struct {
 	echoHandler
-	boot       chan net.Addr
+	boot       chan stdnet.Addr
 	bootErr    error
 	openAction Action
 }
@@ -29,7 +29,7 @@ func (h *runtimeHandler) OnOpen(c Conn) ([]byte, Action) {
 
 func TestRuntimeServerActions(t *testing.T) {
 	for _, action := range []Action{ActionNone, ActionClose, ActionShutdown} {
-		h := &runtimeHandler{echoHandler: echoHandler{opened: make(chan Conn, 1)}, boot: make(chan net.Addr, 1), openAction: action}
+		h := &runtimeHandler{echoHandler: echoHandler{opened: make(chan Conn, 1)}, boot: make(chan stdnet.Addr, 1), openAction: action}
 		engine, err := poller.NewEngine()
 		if err != nil {
 			t.Fatal(err)
@@ -37,7 +37,7 @@ func TestRuntimeServerActions(t *testing.T) {
 		s := New(h, WithEngine(engine), WithReadBufferSize(8200))
 		done := make(chan error, 1)
 		go func() { done <- s.Serve("127.0.0.1:0") }()
-		var addr net.Addr
+		var addr stdnet.Addr
 		select {
 		case addr = <-h.boot:
 		case err := <-done:
@@ -45,7 +45,7 @@ func TestRuntimeServerActions(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("boot timeout")
 		}
-		client, err := net.DialTimeout("tcp", addr.String(), time.Second)
+		client, err := stdnet.DialTimeout("tcp", addr.String(), time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestRuntimeServerActions(t *testing.T) {
 }
 
 func TestRuntimeServerBootFailure(t *testing.T) {
-	h := &runtimeHandler{boot: make(chan net.Addr, 1), bootErr: errors.New("boot failure")}
+	h := &runtimeHandler{boot: make(chan stdnet.Addr, 1), bootErr: errors.New("boot failure")}
 	s := New(h)
 	if err := s.Serve("127.0.0.1:0"); !errors.Is(err, h.bootErr) {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestRuntimeStopBeforeServe(t *testing.T) {
 	if err := s.Serve("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Serve("127.0.0.1:0"); !errors.Is(err, net.ErrClosed) {
+	if err := s.Serve("127.0.0.1:0"); !errors.Is(err, stdnet.ErrClosed) {
 		t.Fatalf("second Serve: %v", err)
 	}
 	if err := s.Stop(context.Background()); err != nil {

@@ -92,10 +92,10 @@ func applyRequestOptions(r *Request, opts []RequestOption) {
 // semantics match Response.Decode exactly.
 func DecodeInto[T any](resp *Response, dst *T) error {
 	if resp == nil {
-		return fmt.Errorf("ghttp/client: DecodeInto called with a nil response")
+		return fmt.Errorf("http/client: DecodeInto called with a nil response")
 	}
 	if dst == nil {
-		return fmt.Errorf("ghttp/client: DecodeInto called with a nil target")
+		return fmt.Errorf("http/client: DecodeInto called with a nil target")
 	}
 	return resp.Decode(dst)
 }
@@ -121,7 +121,7 @@ func As[T any](resp *Response) (*Result[T], error) {
 // sends without decoding.
 func DoInto[T any](ctx context.Context, c *Client, method, rawURL string, dst *T, opts ...RequestOption) (*Response, error) {
 	if c == nil {
-		return nil, fmt.Errorf("ghttp/client: nil client")
+		return nil, fmt.Errorf("http/client: nil client")
 	}
 	r := c.R().SetMethod(method).SetURL(rawURL)
 	if ctx != nil {

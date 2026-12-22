@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	RecordTableName = "gsql_migration"
+	RecordTableName = "db_migration"
 	StructTagName   = "db"
 )
 

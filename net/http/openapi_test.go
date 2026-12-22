@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -69,9 +69,9 @@ func oaServer(t *testing.T) *Server {
 		Get("/reply", oaGet(Reply[oaAddr]{})),
 		Get("/tree", oaGet(oaTree{})),
 		Get("/page", oaGet(oaPage[oaAddr]{})),
-		HandleAction[oaAddr](http.MethodPut, "/addr", func(context.Context, RequestOf[oaAddr]) error { return nil }),
-		HandleProcedure(http.MethodDelete, "/proc", func(context.Context) error { return nil }),
-		Raw(http.MethodGet, "/raw", func(context.Context, *Request, *Response) error { return nil }),
+		HandleAction[oaAddr](stdhttp.MethodPut, "/addr", func(context.Context, RequestOf[oaAddr]) error { return nil }),
+		HandleProcedure(stdhttp.MethodDelete, "/proc", func(context.Context) error { return nil }),
+		Raw(stdhttp.MethodGet, "/raw", func(context.Context, *Request, *Response) error { return nil }),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +228,7 @@ func TestOpenAPIHiddenRoute(t *testing.T) {
 			t.Fatalf("hidden route %s was exposed", p)
 		}
 	}
-	if rec := coreDo(s, http.MethodGet, "/hidden", ""); rec.Code != http.StatusOK {
+	if rec := coreDo(s, stdhttp.MethodGet, "/hidden", ""); rec.Code != stdhttp.StatusOK {
 		t.Fatalf("hidden route status = %d", rec.Code)
 	}
 }
@@ -310,14 +310,14 @@ func TestOpenAPISchemas(t *testing.T) {
 
 func TestOpenAPINameCollision(t *testing.T) {
 	b := newOABuilder()
-	// ghttp.Request 与 net/http.Request 同名不同包。
-	// ghttp.Request and net/http.Request share a name across packages.
+	// http.Request 与 net/stdhttp.Request 同名不同包。
+	// http.Request and net/stdhttp.Request share a name across packages.
 	n1, fresh1 := b.oaName(reflect.TypeFor[Request]())
-	n2, fresh2 := b.oaName(reflect.TypeFor[http.Request]())
+	n2, fresh2 := b.oaName(reflect.TypeFor[stdhttp.Request]())
 	if !fresh1 || !fresh2 || n1 == n2 || n1 != "Request" || !strings.HasPrefix(n2, "Request_") {
 		t.Fatalf("names = %q, %q", n1, n2)
 	}
-	if again, fresh := b.oaName(reflect.TypeFor[http.Request]()); fresh || again != n2 {
+	if again, fresh := b.oaName(reflect.TypeFor[stdhttp.Request]()); fresh || again != n2 {
 		t.Fatalf("name not stable: %q fresh=%v", again, fresh)
 	}
 }
@@ -362,8 +362,8 @@ func TestOpenAPIRoute(t *testing.T) {
 	var first []byte
 	for i := 0; i < 2; i++ {
 		rec := httptest.NewRecorder()
-		s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
-		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
+		s.ServeHTTP(rec, httptest.NewRequest(stdhttp.MethodGet, "/openapi.json", nil))
+		if rec.Code != stdhttp.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
 			t.Fatalf("code=%d ct=%q", rec.Code, rec.Header().Get("Content-Type"))
 		}
 		var m map[string]any
@@ -474,5 +474,49 @@ func TestOpenAPIGolden(t *testing.T) {
 }`
 	if string(got) != want {
 		t.Fatalf("golden mismatch:\n%s", got)
+	}
+}
+
+type oaCustomCodec struct {
+	Input[oaAddr]
+	Output[oaAddr]
+	types []string
+}
+
+func (c oaCustomCodec) MediaTypes() []string { return c.types }
+
+func TestOpenAPICodecMediaTypes(t *testing.T) {
+	custom := oaCustomCodec{JSONInput[oaAddr](), JSONOutput[oaAddr](), []string{"application/vnd.address+json"}}
+	s := coreNewServer(t, nil,
+		Post("/form", oaPostH[formE2E]("ok"), WithInput(FormInput[formE2E]()), WithOutput(TextOutput())),
+		Post("/xml", oaPostH[oaAddr](oaAddr{}), WithInput(XMLInput[oaAddr]()), WithOutput(XMLOutput[oaAddr]())),
+		Post("/custom", oaPostH[oaAddr](oaAddr{}), WithInput(custom), WithOutput(custom)),
+		Post("/override", oaPostH[oaAddr](NoContentReply{}), WithOutput(JSONOutput[NoContentReply]())),
+	)
+	custom.types[0] = "changed"
+	snapshot := s.Routes()
+	snapshot[0].RequestMediaTypes[0] = "changed"
+	snapshot[0].ResponseMediaTypes[0] = "changed"
+	doc := oaDoc(t, s)
+	for _, tc := range []struct {
+		path   string
+		inputs []string
+		output string
+	}{
+		{"/form", []string{formURLEnc, "multipart/form-data"}, "text/plain"},
+		{"/xml", []string{"application/xml", "text/xml"}, "application/xml"},
+		{"/custom", []string{"application/vnd.address+json"}, "application/vnd.address+json"},
+		{"/override", []string{"application/json"}, "application/json"},
+	} {
+		op := oaAt(t, doc, "paths", tc.path, "post")
+		in := oaAt(t, op, "requestBody", "content").(map[string]any)
+		out := oaAt(t, op, "responses", "200", "content").(map[string]any)
+		if len(in) != len(tc.inputs) || len(out) != 1 || out[tc.output] == nil {
+			t.Fatalf("%s: input = %v, output = %v", tc.path, in, out)
+		}
+		for _, mt := range tc.inputs {
+			oaAt(t, in, mt, "schema")
+		}
+		oaAt(t, op, "responses", "default", "content", "application/json")
 	}
 }

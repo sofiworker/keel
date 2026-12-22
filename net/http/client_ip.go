@@ -1,18 +1,18 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
+	stdhttp "net/http"
 	"net/netip"
 	"strings"
 )
 
 // ErrInvalidTrustedProxy 表示可信代理配置（CIDR 或 IP）无法解析。
 // ErrInvalidTrustedProxy indicates a trusted proxy entry (CIDR or IP) cannot be parsed.
-var ErrInvalidTrustedProxy = errors.New("ghttp: invalid trusted proxy")
+var ErrInvalidTrustedProxy = errors.New("http: invalid trusted proxy")
 
 // cipKey 是 context 中保存客户端 IP 的键。
 // cipKey is the context key for the client IP.
@@ -155,7 +155,7 @@ func cipParseAddr(s string) (netip.Addr, bool) {
 	return a.Unmap(), true
 }
 
-func cipResolve(r *http.Request, trusted []netip.Prefix, header string) string {
+func cipResolve(r *stdhttp.Request, trusted []netip.Prefix, header string) string {
 	peer := cipHost(r.RemoteAddr)
 	pa, ok := cipParseAddr(peer)
 	if !ok || len(trusted) == 0 || !cipContains(trusted, pa) {

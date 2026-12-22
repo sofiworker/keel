@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
+	stdhttp "net/http"
 )
 
 // Run 启动服务器并监听 addr；addr 为空时使用 WithAddr 的地址。
@@ -14,6 +14,7 @@ func (s *Server) Run(addr string) error {
 	if err != nil {
 		return err
 	}
+	defer s.finishServing()
 	return hs.ListenAndServe()
 }
 
@@ -24,16 +25,19 @@ func (s *Server) RunTLS(addr, certFile, keyFile string) error {
 	if err != nil {
 		return err
 	}
+	defer s.finishServing()
 	return hs.ListenAndServeTLS(certFile, keyFile)
 }
 
-// Serve 使用给定的 listener 提供服务。
-// Serve serves using the given listener.
+// Serve 使用给定的 listener 提供服务。重复启动返回 ErrServerRunning，监听器仍归调用方。
+// Serve serves using the given listener. If another start is active it returns
+// ErrServerRunning and leaves the listener with the caller.
 func (s *Server) Serve(listener net.Listener) error {
 	hs, err := s.prepareHTTPServer("", false)
 	if err != nil {
 		return err
 	}
+	defer s.finishServing()
 	return hs.Serve(listener)
 }
 
@@ -44,6 +48,7 @@ func (s *Server) ServeTLS(listener net.Listener, certFile, keyFile string) error
 	if err != nil {
 		return err
 	}
+	defer s.finishServing()
 	return hs.ServeTLS(listener, certFile, keyFile)
 }
 
@@ -57,6 +62,7 @@ func (s *Server) RunContext(ctx context.Context, addr string) error {
 	if err != nil {
 		return err
 	}
+	defer s.finishServing()
 	return s.serveUntil(ctx, hs.ListenAndServe)
 }
 
@@ -67,6 +73,7 @@ func (s *Server) ServeContext(ctx context.Context, listener net.Listener) error 
 	if err != nil {
 		return err
 	}
+	defer s.finishServing()
 	return s.serveUntil(ctx, func() error { return hs.Serve(listener) })
 }
 
@@ -86,7 +93,7 @@ func (s *Server) serveUntil(ctx context.Context, serve func() error) error {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.config.shutdownTimeout)
 	defer cancel()
 	shutdownErr := s.Shutdown(sctx)
-	if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := <-errCh; err != nil && !errors.Is(err, stdhttp.ErrServerClosed) {
 		return err
 	}
 	return shutdownErr
@@ -101,10 +108,10 @@ func (s *Server) resolveAddr(addr string) string {
 	return addr
 }
 
-// prepareHTTPServer 固化处理链，并在锁内创建底层 http.Server；已关闭时返回 ErrServerClosed。
-// prepareHTTPServer freezes the handler chain and creates the underlying http.Server
-// under lock; returns ErrServerClosed once closed.
-func (s *Server) prepareHTTPServer(addr string, withTLS bool) (*http.Server, error) {
+// prepareHTTPServer 固化处理链并在锁内检查关闭和启动状态。
+// prepareHTTPServer freezes the handler chain and creates the underlying stdhttp.Server
+// under lock. A running or closed server rejects subsequent starts.
+func (s *Server) prepareHTTPServer(addr string, withTLS bool) (*stdhttp.Server, error) {
 	s.frozenHandler()
 
 	s.srvMu.Lock()
@@ -114,7 +121,11 @@ func (s *Server) prepareHTTPServer(addr string, withTLS bool) (*http.Server, err
 		return nil, ErrServerClosed
 	}
 
-	hs := &http.Server{
+	if s.serving {
+		return nil, ErrServerRunning
+	}
+	s.serving = true
+	hs := &stdhttp.Server{
 		Addr:              addr,
 		Handler:           s,
 		ReadTimeout:       s.config.readTimeout,
@@ -134,9 +145,17 @@ func (s *Server) prepareHTTPServer(addr string, withTLS bool) (*http.Server, err
 	return hs, nil
 }
 
-// markClosed 标记服务器已关闭并返回当前底层 http.Server（可能为 nil）。
-// markClosed marks the server closed and returns the current underlying http.Server (may be nil).
-func (s *Server) markClosed() *http.Server {
+// finishServing 允许监听失败后重试，已关闭的服务器仍不能重启。
+// finishServing permits a retry after a listen failure. Closure remains terminal.
+func (s *Server) finishServing() {
+	s.srvMu.Lock()
+	s.serving = false
+	s.srvMu.Unlock()
+}
+
+// markClosed 标记服务器已关闭并返回当前底层 stdhttp.Server（可能为 nil）。
+// markClosed marks the server closed and returns the current underlying stdhttp.Server (may be nil).
+func (s *Server) markClosed() *stdhttp.Server {
 	s.srvMu.Lock()
 	defer s.srvMu.Unlock()
 	s.closed = true
@@ -149,9 +168,9 @@ func (s *Server) markClosed() *http.Server {
 // in-flight requests or ctx. Later Run/Serve calls return ErrServerClosed.
 //
 // 在途请求结束（或 ctx 结束）后按注册的逆序执行 OnShutdown 钩子，钩子只执行一次；
-// 返回值合并 http.Server.Shutdown 与钩子的错误。
+// 返回值合并 stdhttp.Server.Shutdown 与钩子的错误。
 // After in-flight requests finish (or ctx ends) the OnShutdown hooks run once in reverse
-// registration order; the result joins the http.Server.Shutdown and hook errors.
+// registration order; the result joins the stdhttp.Server.Shutdown and hook errors.
 func (s *Server) Shutdown(ctx context.Context) error {
 	var err error
 	if hs := s.markClosed(); hs != nil {

@@ -286,12 +286,12 @@ func SetValue(v reflect.Value, value interface{}) {
 // CallMethod 根据方法名调用目标方法
 func CallMethod(target interface{}, method string, args ...interface{}) ([]reflect.Value, error) {
 	if target == nil {
-		return nil, errors.New("grx: target is nil")
+		return nil, errors.New("rx: target is nil")
 	}
 
 	receiver := reflect.ValueOf(target)
 	if !receiver.IsValid() {
-		return nil, errors.New("grx: invalid target")
+		return nil, errors.New("rx: invalid target")
 	}
 
 	m, ok := defaultFieldCache.LookupMethod(receiver.Type(), method)
@@ -301,11 +301,11 @@ func CallMethod(target interface{}, method string, args ...interface{}) ([]refle
 	}
 
 	if !ok {
-		return nil, fmt.Errorf("grx: method %s not found on %s", method, receiver.Type())
+		return nil, fmt.Errorf("rx: method %s not found on %s", method, receiver.Type())
 	}
 
 	if m.Type.NumIn()-1 != len(args) {
-		return nil, fmt.Errorf("grx: method %s expects %d arguments, got %d", method, m.Type.NumIn()-1, len(args))
+		return nil, fmt.Errorf("rx: method %s expects %d arguments, got %d", method, m.Type.NumIn()-1, len(args))
 	}
 
 	expectedReceiver := m.Type.In(0)
@@ -313,7 +313,7 @@ func CallMethod(target interface{}, method string, args ...interface{}) ([]refle
 		if receiver.Type().ConvertibleTo(expectedReceiver) {
 			receiver = receiver.Convert(expectedReceiver)
 		} else {
-			return nil, fmt.Errorf("grx: cannot use receiver %s as %s", receiver.Type(), expectedReceiver)
+			return nil, fmt.Errorf("rx: cannot use receiver %s as %s", receiver.Type(), expectedReceiver)
 		}
 	}
 
@@ -323,7 +323,7 @@ func CallMethod(target interface{}, method string, args ...interface{}) ([]refle
 		expected := m.Type.In(idx + 1)
 		if arg == nil {
 			if !isNilable(expected) {
-				return nil, fmt.Errorf("grx: argument %d for %s cannot be nil", idx, method)
+				return nil, fmt.Errorf("rx: argument %d for %s cannot be nil", idx, method)
 			}
 			in = append(in, reflect.Zero(expected))
 			continue
@@ -332,7 +332,7 @@ func CallMethod(target interface{}, method string, args ...interface{}) ([]refle
 		val := reflect.ValueOf(arg)
 		if !val.Type().AssignableTo(expected) {
 			if !val.Type().ConvertibleTo(expected) {
-				return nil, fmt.Errorf("grx: argument %d has type %s, want %s", idx, val.Type(), expected)
+				return nil, fmt.Errorf("rx: argument %d has type %s, want %s", idx, val.Type(), expected)
 			}
 			val = val.Convert(expected)
 		}

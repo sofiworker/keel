@@ -12,7 +12,7 @@
 import "github.com/sofiworker/keel/sd"
 ```
 
-提供 etcd 注册/发现、健康检查（HTTP）与多种负载均衡策略（round-robin、随机、加权、最少连接），重试逻辑复用 `gretry`。
+提供 etcd 注册/发现、健康检查（HTTP）与多种负载均衡策略（round-robin、随机、加权、最少连接），重试逻辑复用 `retry`。
 
 ## 快照监听器（Snapshot Listeners）
 

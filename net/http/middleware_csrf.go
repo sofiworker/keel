@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 )
 
 // ErrCrossOriginRequest 标记被 CSRF 中间件拒绝的跨源请求。标准库的对应错误未导出，
@@ -12,7 +12,7 @@ import (
 // ErrCrossOriginRequest marks a cross-origin request rejected by the CSRF middleware. The
 // stdlib's errors are unexported, so this package provides a matchable sentinel; the
 // original stdlib error stays in the chain.
-var ErrCrossOriginRequest = errors.New("ghttp: cross-origin request rejected")
+var ErrCrossOriginRequest = errors.New("http: cross-origin request rejected")
 
 // csrfConfig 是 CSRF 的配置。
 // csrfConfig is the CSRF configuration.
@@ -42,11 +42,11 @@ func WithCSRFBypassFunc(fn func(*Request) bool) CSRFOption {
 	return func(c *csrfConfig) { c.bypass = fn }
 }
 
-// CSRF 返回基于 http.CrossOriginProtection 的跨站请求伪造防护中间件。
+// CSRF 返回基于 stdhttp.CrossOriginProtection 的跨站请求伪造防护中间件。
 // 被拒绝的请求返回 403：errors.Is(err, ErrForbidden) 与 errors.Is(err, ErrCrossOriginRequest)
 // 都成立，Cause 中保留标准库错误。
 // CSRF returns a cross-site request forgery protection middleware built on
-// http.CrossOriginProtection. Rejected requests yield a 403 (errors.Is(err, ErrForbidden)
+// stdhttp.CrossOriginProtection. Rejected requests yield a 403 (errors.Is(err, ErrForbidden)
 // and errors.Is(err, ErrCrossOriginRequest) hold) whose Cause keeps the stdlib error.
 func CSRF(opts ...CSRFOption) (Middleware, error) {
 	cfg := &csrfConfig{}
@@ -55,10 +55,10 @@ func CSRF(opts ...CSRFOption) (Middleware, error) {
 			opt(cfg)
 		}
 	}
-	cop := http.NewCrossOriginProtection()
+	cop := stdhttp.NewCrossOriginProtection()
 	for _, o := range cfg.origins {
 		if err := cop.AddTrustedOrigin(o); err != nil {
-			return nil, fmt.Errorf("ghttp: csrf trusted origin %q: %w", o, err)
+			return nil, fmt.Errorf("http: csrf trusted origin %q: %w", o, err)
 		}
 	}
 	bypass := cfg.bypass
@@ -68,7 +68,7 @@ func CSRF(opts ...CSRFOption) (Middleware, error) {
 				return next(ctx, req, resp)
 			}
 			if err := cop.Check(req.Raw); err != nil {
-				return HTTPError{Status: http.StatusForbidden, Message: ErrForbidden.Message, Cause: fmt.Errorf("%w: %w", ErrCrossOriginRequest, err)}
+				return HTTPError{Status: stdhttp.StatusForbidden, Message: ErrForbidden.Message, Cause: fmt.Errorf("%w: %w", ErrCrossOriginRequest, err)}
 			}
 			return next(ctx, req, resp)
 		}

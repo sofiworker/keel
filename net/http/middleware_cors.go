@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +12,7 @@ import (
 // ErrCORSWildcardCredentials 表示配置了 "*" 来源同时允许凭证，这是 CORS 规范禁止的。
 // ErrCORSWildcardCredentials means a "*" origin was combined with credentials, which the
 // CORS spec forbids.
-var ErrCORSWildcardCredentials = errors.New("ghttp: CORS AllowOrigins \"*\" cannot be combined with AllowCredentials")
+var ErrCORSWildcardCredentials = errors.New("http: CORS AllowOrigins \"*\" cannot be combined with AllowCredentials")
 
 // CORSConfig 定义 CORS 中间件的配置。
 // CORSConfig defines the configuration for the CORS middleware.
@@ -102,7 +102,7 @@ func NewCORS(config CORSConfig) (Middleware, error) {
 			if origin == "" || !match(origin) {
 				return next(ctx, req, resp)
 			}
-			preflight := req.Raw.Method == http.MethodOptions &&
+			preflight := req.Raw.Method == stdhttp.MethodOptions &&
 				req.Raw.Header.Get("Access-Control-Request-Method") != ""
 
 			if wildcard {
@@ -132,7 +132,7 @@ func NewCORS(config CORSConfig) (Middleware, error) {
 			if maxAge != "" {
 				h.Set("Access-Control-Max-Age", maxAge)
 			}
-			resp.WriteHeader(http.StatusNoContent)
+			resp.WriteHeader(stdhttp.StatusNoContent)
 			return nil
 		}
 	}, nil

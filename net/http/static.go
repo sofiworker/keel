@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -7,7 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"mime"
-	"net/http"
+	stdhttp "net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -78,8 +78,8 @@ func Static(prefix string, fsys fs.FS, opts ...StaticOption) []Route {
 		return staticServe(fsys, cfg, req, resp)
 	}
 	return []Route{
-		Raw(http.MethodGet, p, h),
-		Raw(http.MethodHead, p, h),
+		Raw(stdhttp.MethodGet, p, h),
+		Raw(stdhttp.MethodHead, p, h),
 	}
 }
 
@@ -222,6 +222,6 @@ func staticServe(fsys fs.FS, cfg staticConfig, req *Request, resp *Response) err
 		rs = bytes.NewReader(data)
 	}
 	mod := st.ModTime()
-	http.ServeContent(resp, req.Raw, final, mod, rs)
+	stdhttp.ServeContent(resp, req.Raw, final, mod, rs)
 	return nil
 }

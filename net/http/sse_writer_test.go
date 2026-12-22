@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"bufio"
 	"context"
 	"errors"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -19,7 +19,7 @@ import (
 func sseTestServer(t *testing.T, fn func(ctx context.Context, w *SSEWriter)) *httptest.Server {
 	t.Helper()
 	s := NewServer()
-	err := s.Register(Raw(http.MethodGet, "/sse", func(ctx context.Context, _ *Request, resp *Response) error {
+	err := s.Register(Raw(stdhttp.MethodGet, "/sse", func(ctx context.Context, _ *Request, resp *Response) error {
 		w, err := NewSSEWriter(resp)
 		if err != nil {
 			return err
@@ -50,7 +50,7 @@ func TestSSEWriterRoundTrip(t *testing.T) {
 		_ = w.Comment("hb\nsecond")
 		_ = w.SendData("last")
 	})
-	resp, err := http.Get(ts.URL + "/sse")
+	resp, err := stdhttp.Get(ts.URL + "/sse")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSSEWriterInjection(t *testing.T) {
 		_ = w.Send(wire.SSEEvent{ID: "1\ndata:INJECTED", Name: "a\r\nevent:evil", Data: "real"})
 		_ = w.Comment("x\ndata:FORGED")
 	})
-	resp, err := http.Get(ts.URL + "/sse")
+	resp, err := stdhttp.Get(ts.URL + "/sse")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,16 +109,16 @@ func TestSSEWriterInjection(t *testing.T) {
 
 // ssewNoFlush 是不支持 Flush 的 ResponseWriter。
 type ssewNoFlush struct {
-	h    http.Header
+	h    stdhttp.Header
 	code int
 }
 
-func (w *ssewNoFlush) Header() http.Header         { return w.h }
+func (w *ssewNoFlush) Header() stdhttp.Header      { return w.h }
 func (w *ssewNoFlush) Write(b []byte) (int, error) { return len(b), nil }
 func (w *ssewNoFlush) WriteHeader(c int)           { w.code = c }
 
 func TestSSEWriterNotSupported(t *testing.T) {
-	nf := &ssewNoFlush{h: http.Header{}}
+	nf := &ssewNoFlush{h: stdhttp.Header{}}
 	_, err := NewSSEWriter(&Response{Writer: nf})
 	if !errors.Is(err, ErrSSENotSupported) {
 		t.Fatalf("err = %v", err)
@@ -218,4 +218,100 @@ func (w *ssewFailWriter) Write(b []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	return w.ResponseRecorder.Write(b)
+}
+
+type sseDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+	err       error
+}
+
+func (r *sseDeadlineRecorder) SetWriteDeadline(d time.Time) error {
+	r.deadlines = append(r.deadlines, d)
+	return r.err
+}
+
+func TestSSEPerWriteDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		err     error
+		calls   int
+	}{
+		{"enabled", time.Second, nil, 6},
+		{"disabled", 0, nil, 0},
+		{"unsupported", time.Second, stdhttp.ErrNotSupported, 1},
+		{"failed", time.Second, io.ErrClosedPipe, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &sseDeadlineRecorder{ResponseRecorder: httptest.NewRecorder(), err: tc.err}
+			s := coreNewServer(t, nil, Raw("GET", "/", func(_ context.Context, _ *Request, resp *Response) error {
+				w, err := NewSSEWriter(resp)
+				if err != nil {
+					return err
+				}
+				if err := w.Comment("heartbeat"); err != nil {
+					return err
+				}
+				return w.SendData("ok")
+			}))
+			ctx := context.WithValue(t.Context(), stdhttp.ServerContextKey, &stdhttp.Server{WriteTimeout: tc.timeout})
+			before := time.Now()
+			s.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, "GET", "/", nil))
+			if len(rec.deadlines) != tc.calls {
+				t.Fatalf("deadlines = %v", rec.deadlines)
+			}
+			for i, d := range rec.deadlines {
+				if (i%2 == 1 && !d.IsZero()) || (i%2 == 0 && d.Before(before.Add(tc.timeout))) {
+					t.Fatalf("deadline[%d] = %v", i, d)
+				}
+			}
+			if tc.err == io.ErrClosedPipe {
+				if rec.Code != 500 {
+					t.Errorf("status = %d", rec.Code)
+				}
+			} else if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ok") {
+				t.Errorf("status = %d, body = %q", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestSSEIdleBeyondWriteTimeout(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	s := coreNewServer(t, nil, Raw("GET", "/", func(_ context.Context, _ *Request, resp *Response) error {
+		w, err := NewSSEWriter(resp)
+		if err != nil {
+			return err
+		}
+		time.Sleep(2 * timeout)
+		return w.SendData("still connected")
+	}))
+	for _, proto := range []string{"http1", "http2"} {
+		t.Run(proto, func(t *testing.T) {
+			ts := httptest.NewUnstartedServer(s)
+			ts.Config.WriteTimeout = timeout
+			if proto == "http2" {
+				ts.EnableHTTP2 = true
+				ts.StartTLS()
+			} else {
+				ts.Start()
+			}
+			defer ts.Close()
+			client := ts.Client()
+			client.Timeout = coreWait
+			res, err := client.Get(ts.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if proto == "http2" && res.ProtoMajor != 2 {
+				t.Fatalf("protocol = %s", res.Proto)
+			}
+			ev, err := wire.ReadSSEEvent(bufio.NewReader(res.Body))
+			if err != nil || ev.Data != "still connected" {
+				t.Fatalf("event = %+v, err = %v", ev, err)
+			}
+		})
+	}
 }

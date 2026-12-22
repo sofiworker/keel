@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -44,7 +44,7 @@ func TestETagComputeAndNotModified(t *testing.T) {
 	}
 
 	rec, resp := etagDo(t, ETag(), "GET", map[string]string{"If-None-Match": et}, etagBody("hello"))
-	if rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+	if rec.Code != stdhttp.StatusNotModified || rec.Body.Len() != 0 {
 		t.Fatalf("code=%d body=%q", rec.Code, rec.Body.String())
 	}
 	h := rec.Header()
@@ -52,7 +52,7 @@ func TestETagComputeAndNotModified(t *testing.T) {
 		h.Get("Content-Length") != "" || h.Get("Content-Type") != "" {
 		t.Errorf("headers = %v", h)
 	}
-	if resp.StatusCode() != http.StatusNotModified || resp.Size() != 0 {
+	if resp.StatusCode() != stdhttp.StatusNotModified || resp.Size() != 0 {
 		t.Errorf("resp status=%d size=%d", resp.StatusCode(), resp.Size())
 	}
 
@@ -111,7 +111,7 @@ func TestETagSkipsOtherMethods(t *testing.T) {
 
 func TestETagNon200NotComputed(t *testing.T) {
 	h := func(_ context.Context, _ *Request, resp *Response) error {
-		resp.WriteHeader(http.StatusNotFound)
+		resp.WriteHeader(stdhttp.StatusNotFound)
 		_, err := resp.Write([]byte("nope"))
 		return err
 	}
@@ -184,7 +184,7 @@ func TestETagFlushPassThrough(t *testing.T) {
 func TestETagUnwrap(t *testing.T) {
 	rec := httptest.NewRecorder()
 	w := &etagWriter{orig: rec}
-	if w.Unwrap() != http.ResponseWriter(rec) {
+	if w.Unwrap() != stdhttp.ResponseWriter(rec) {
 		t.Fatal("Unwrap mismatch")
 	}
 }
@@ -215,7 +215,7 @@ func TestETagWithJSONHandler(t *testing.T) {
 func TestETagHandlerErrorBeforeWrite(t *testing.T) {
 	s := NewServer()
 	s.Use(ETag())
-	err := s.Register(Raw(http.MethodGet, "/e", func(context.Context, *Request, *Response) error {
+	err := s.Register(Raw(stdhttp.MethodGet, "/e", func(context.Context, *Request, *Response) error {
 		return ErrNotFound
 	}))
 	if err != nil {

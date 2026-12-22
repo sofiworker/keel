@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -86,8 +86,14 @@ func (h *Health) AddCheck(name string, fn func(ctx context.Context) error) {
 		return
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range h.checks {
+		if h.checks[i].name == name {
+			h.checks[i].fn = fn
+			return
+		}
+	}
 	h.checks = append(h.checks, healthCheck{name: name, fn: fn})
-	h.mu.Unlock()
 }
 
 // SetReady 设置是否就绪；优雅下线时先 SetReady(false) 摘流量。
@@ -172,19 +178,19 @@ func (h *Health) runOne(ctx context.Context, c healthCheck) string {
 func (h *Health) Routes(livePath, readyPath string) []Route {
 	live := func(_ context.Context, _ *Request, resp *Response) error {
 		resp.Header().Set("Cache-Control", "no-store")
-		return writeJSON(resp, http.StatusOK, HealthReport{Status: HealthStatusOK})
+		return writeJSON(resp, stdhttp.StatusOK, HealthReport{Status: HealthStatusOK})
 	}
 	ready := func(ctx context.Context, _ *Request, resp *Response) error {
 		rep, ok := h.Check(ctx)
-		status := http.StatusOK
+		status := stdhttp.StatusOK
 		if !ok {
-			status = http.StatusServiceUnavailable
+			status = stdhttp.StatusServiceUnavailable
 		}
 		resp.Header().Set("Cache-Control", "no-store")
 		return writeJSON(resp, status, rep)
 	}
 	return []Route{
-		Raw(http.MethodGet, livePath, live),
-		Raw(http.MethodGet, readyPath, ready),
+		Raw(stdhttp.MethodGet, livePath, live),
+		Raw(stdhttp.MethodGet, readyPath, ready),
 	}
 }

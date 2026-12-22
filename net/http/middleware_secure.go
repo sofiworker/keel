@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -89,7 +89,7 @@ func WithReferrerPolicy(v string) SecureOption {
 // WithoutHeader 禁止发送指定名称的安全头（与选项顺序无关）。
 // WithoutHeader suppresses the named security header (independent of option order).
 func WithoutHeader(name string) SecureOption {
-	return func(c *secConfig) { c.removed[http.CanonicalHeaderKey(name)] = struct{}{} }
+	return func(c *secConfig) { c.removed[stdhttp.CanonicalHeaderKey(name)] = struct{}{} }
 }
 
 // SecureHeaders 返回设置常见安全响应头的中间件。头在调用 next 之前设置，handler 可以覆盖。
@@ -140,7 +140,7 @@ func SecureHeaders(opts ...SecureOption) Middleware {
 
 // secIsSecure 判断请求是否经由 HTTPS 到达。
 // secIsSecure reports whether the request arrived over HTTPS.
-func secIsSecure(r *http.Request, trustProto bool) bool {
+func secIsSecure(r *stdhttp.Request, trustProto bool) bool {
 	if r.TLS != nil {
 		return true
 	}

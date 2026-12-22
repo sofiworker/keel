@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// Logger 是 ghttp 的日志契约：由调用方注入的最小接口。方法集与 net/http/client 的 Logger 一致，
-// 同一个实现（如 glog 适配器）可以同时服务 server 与 client。
-// Logger is ghttp's logging contract: a minimal interface injected by the caller. Its
-// method set matches net/http/client's Logger, so one implementation (a glog adapter, say)
+// Logger 是 http 的日志契约：由调用方注入的最小接口。方法集与 net/http/client 的 Logger 一致，
+// 同一个实现（如 log 适配器）可以同时服务 server 与 client。
+// Logger is http's logging contract: a minimal interface injected by the caller. Its
+// method set matches net/http/client's Logger, so one implementation (a log adapter, say)
 // serves both the server and the client.
 type Logger interface {
 	Debugf(format string, args ...any)

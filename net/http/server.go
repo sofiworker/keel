@@ -1,15 +1,14 @@
-// Package ghttp 提供 HTTP 服务端、路由、请求绑定和中间件。
-// Package ghttp provides HTTP servers, routing, request binding and middleware.
+// Package http 提供 HTTP 服务端、路由、请求绑定和中间件。
+// Package http provides HTTP servers, routing, request binding and middleware.
 // Import github.com/sofiworker/keel/net/http/client for the HTTP client.
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
-	"reflect"
+	stdhttp "net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,13 +16,13 @@ import (
 	"github.com/sofiworker/keel/net/http/wire"
 )
 
-// Server 是 v3 HTTP 服务器，实现 http.Handler。
-// Server is the v3 HTTP server; it implements http.Handler.
+// Server 是 v3 HTTP 服务器，实现 stdhttp.Handler。
+// Server is the v3 HTTP server; it implements stdhttp.Handler.
 //
-// 生命周期：先 Use/With/Register/Group 完成配置，再 Run/Serve 或直接作为 http.Handler 使用。
+// 生命周期：先 Use/With/Register/Group 完成配置，再 Run/Serve 或直接作为 stdhttp.Handler 使用。
 // 首个请求（或 Run/Serve）会固化全局中间件链与路由树，之后的注册返回 ErrRegistrationAfterStart。
 // Lifecycle: configure with Use/With/Register/Group first, then Run/Serve or use it as an
-// http.Handler. The first request (or Run/Serve) freezes the global middleware chain and
+// stdhttp.Handler. The first request (or Run/Serve) freezes the global middleware chain and
 // the router; later registrations return ErrRegistrationAfterStart.
 type Server struct {
 	// router 存储路由树（按 HTTP method 分组）
@@ -62,17 +61,21 @@ type Server struct {
 	// mu guards registration and freezing
 	mu sync.Mutex
 
-	// srvMu 保护 httpServer 与 closed
-	// srvMu guards httpServer and closed
+	// srvMu 保护监听状态、底层服务器和关闭钩子。
+	// srvMu guards the serving state, underlying server and shutdown hooks.
 	srvMu sync.Mutex
 
-	// httpServer 是底层的 http.Server
-	// httpServer is the underlying http.Server
-	httpServer *http.Server
+	// httpServer 是底层的 stdhttp.Server
+	// httpServer is the underlying stdhttp.Server
+	httpServer *stdhttp.Server
 
 	// closed 标记已调用 Shutdown/Close，之后的启动直接返回 ErrServerClosed
 	// closed marks that Shutdown/Close was called; later starts return ErrServerClosed
 	closed bool
+
+	// serving 表示有一个尚未返回的启动调用。
+	// serving marks an active Run or Serve call.
+	serving bool
 
 	// hooks 是 OnShutdown 注册的关闭钩子，受 srvMu 保护
 	// hooks are the OnShutdown hooks, guarded by srvMu
@@ -94,24 +97,29 @@ type Server struct {
 // (acquired and released as one pair per request, see ServeHTTP), so a single pool
 // halves the pool operations and keeps the two objects adjacent in memory.
 type reqRespPair struct {
-	req  Request
-	resp Response
+	req       Request
+	resp      Response
+	lifecycle responseLifecycle
 }
 
 var reqRespPool = sync.Pool{New: func() any { return new(reqRespPair) }}
 
 // ErrRegistrationAfterStart 表示服务启动后尝试注册路由。
 // ErrRegistrationAfterStart indicates attempting to register routes after server start.
-var ErrRegistrationAfterStart = errors.New("ghttp: cannot register routes after server started")
+var ErrRegistrationAfterStart = errors.New("http: cannot register routes after server started")
 
 // ErrServerClosed 表示服务器已关闭。
 // ErrServerClosed indicates the server is closed.
-var ErrServerClosed = http.ErrServerClosed
+var ErrServerClosed = stdhttp.ErrServerClosed
+
+// ErrServerRunning 表示已有 Run 或 Serve 调用正在运行。
+// ErrServerRunning indicates another Run or Serve call is still active.
+var ErrServerRunning = errors.New("http: server already running")
 
 // ErrInvalidRequestPath 表示请求路径非法（含 "."/".." 段、控制字符，或严格模式下的空段），映射为 400。
 // ErrInvalidRequestPath marks an invalid request path ("."/".." segments, control
 // characters, or empty segments in strict mode) and maps to 400.
-var ErrInvalidRequestPath = HTTPError{Status: http.StatusBadRequest, Message: "invalid request path"}
+var ErrInvalidRequestPath = HTTPError{Status: stdhttp.StatusBadRequest, Message: "invalid request path"}
 
 // NewServer 创建新的 HTTP 服务器。
 // NewServer creates a new HTTP server.
@@ -141,12 +149,12 @@ func (s *Server) Use(middleware ...Middleware) *Server {
 	defer s.mu.Unlock()
 
 	if s.started.Load() {
-		s.logf("ghttp: Use called after the server started; %d middleware ignored", len(middleware))
+		s.logf("http: Use called after the server started; %d middleware ignored", len(middleware))
 		return s
 	}
 	for _, m := range middleware {
 		if m == nil {
-			s.logf("ghttp: nil middleware passed to Use; ignored")
+			s.logf("http: nil middleware passed to Use; ignored")
 			continue
 		}
 		s.middleware = append(s.middleware, m)
@@ -164,7 +172,7 @@ func (s *Server) With(opts ...Option) *Server {
 	defer s.mu.Unlock()
 
 	if s.started.Load() {
-		s.logf("ghttp: With called after the server started; options ignored")
+		s.logf("http: With called after the server started; options ignored")
 		return s
 	}
 	s.defaults = append(s.defaults, opts...)
@@ -195,10 +203,11 @@ func (s *Server) Group(prefix string, opts ...GroupOption) *Group {
 // preparedRoute 是校验并编译完成、等待安装的路由。
 // preparedRoute is a validated, compiled route awaiting installation.
 type preparedRoute struct {
-	method  string
-	path    string
-	handler Handler
-	info    RouteInfo
+	method    string
+	path      string
+	handler   Handler
+	bodyLimit int64
+	info      RouteInfo
 }
 
 // register 合并默认选项、校验并编译整批路由，然后安装。
@@ -215,14 +224,14 @@ func (s *Server) register(prefix string, defaults []Option, routes []Route) erro
 	for _, r := range routes {
 		p, err := s.prepare(prefix, defaults, r)
 		if err != nil {
-			return fmt.Errorf("ghttp: route %s %s: %w", r.Method, joinPaths(prefix, r.Path), err)
+			return fmt.Errorf("http: route %s %s: %w", r.Method, joinPaths(prefix, r.Path), err)
 		}
 		prepared = append(prepared, p)
 	}
 	for _, p := range prepared {
-		route := Route{Method: p.method, Path: p.path, compiledHandler: p.handler}
+		route := Route{Method: p.method, Path: p.path, compiledHandler: p.handler, compiledBodyLimit: p.bodyLimit}
 		if err := s.router.addRoute(route); err != nil {
-			return fmt.Errorf("ghttp: failed to register route %s %s: %w", p.method, p.path, err)
+			return fmt.Errorf("http: failed to register route %s %s: %w", p.method, p.path, err)
 		}
 		s.routes = append(s.routes, p.info)
 	}
@@ -272,53 +281,27 @@ func (s *Server) prepare(prefix string, defaults []Option, r Route) (preparedRou
 	if limit == 0 {
 		limit = s.config.maxBodyBytes
 	}
-	if limit > 0 && routeMayReadBody(r.meta, o) {
-		h = limitBody(limit, h)
+	info := RouteInfo{
+		Method: r.Method, Path: path, Kind: r.meta.kind, Doc: o.doc,
+		BodyType: r.meta.bodyType, ResultType: r.meta.resultType,
+		RequestMediaTypes: mediaTypesOf(o.input), ResponseMediaTypes: mediaTypesOf(o.output),
 	}
-	info := RouteInfo{Method: r.Method, Path: path, Kind: r.meta.kind, BodyType: r.meta.bodyType,
-		ResultType: r.meta.resultType, Doc: o.doc}
 	if info.Kind == "" {
 		info.Kind = RouteRaw
 	}
-	return preparedRoute{method: r.Method, path: path, handler: h, info: info}, nil
+	return preparedRoute{method: r.Method, path: path, handler: h, bodyLimit: limit, info: info}, nil
 }
 
-// limitBody 用 http.MaxBytesReader 限制请求体；读取超限返回 *http.MaxBytesError（映射为 413）。
-// 只包装 body，不提前读取，保持 lazy 解码语义。
-// limitBody caps the request body with http.MaxBytesReader; reading past it yields
-// *http.MaxBytesError (mapped to 413). It only wraps the body and never reads ahead,
-// keeping decoding lazy.
-func limitBody(limit int64, next Handler) Handler {
-	return func(ctx context.Context, req *Request, resp *Response) error {
-		if b := req.Raw.Body; b != nil && b != http.NoBody {
-			req.Raw.Body = http.MaxBytesReader(resp.Writer, b, limit)
+func mediaTypesOf(v any) []string {
+	if v == nil {
+		return nil
+	}
+	if m, ok := v.(MediaTyped); ok {
+		if types := m.MediaTypes(); len(types) > 0 {
+			return append([]string(nil), types...)
 		}
-		return next(ctx, req, resp)
 	}
-}
-
-// routeMayReadBody 报告该路由的处理链是否可能读取请求体。typed NoData 端点与 Procedure
-// 从不读取 body（见 newRequestOf：lazyBody 为空），而 MaxBytesReader 只在读取时才生效，
-// 因此对这些路由跳过 limitBody 包装层是行为等价的。注意 RFC 9110 §9.3.1：GET 请求体是
-// SHOULD NOT 而非禁止，语义未定义，所以不能按方法跳过——POST/PUT 上同样存在不读 body 的
-// NoData 端点，这里按"是否可证明不读"判断，与方法无关。Raw 路由可能直接读 Raw.Body，
-// 带路由级中间件时中间件也可能读 body，两者一律保守地保留包装。
-// routeMayReadBody reports whether the route's handler chain may read the request body.
-// Typed NoData endpoints and Procedures never read it (see newRequestOf: lazyBody is nil),
-// and MaxBytesReader only takes effect on read, so skipping the limitBody wrapper is
-// behavior-equivalent for them. Note RFC 9110 §9.3.1: a GET body is SHOULD NOT, not
-// forbidden, with no defined semantics — so the decision is made per route's provable
-// reads, not per method (NoData endpoints exist on POST/PUT too). Raw routes may read
-// Raw.Body directly, and route-level middlewares may read the body as well; both keep
-// the wrapper conservatively.
-func routeMayReadBody(meta routeMeta, o routeOptions) bool {
-	if meta.kind == RouteRaw || meta.kind == RouteWebSocket || len(o.middleware) > 0 {
-		return true
-	}
-	if meta.kind == RouteProcedure {
-		return false
-	}
-	return meta.bodyType != reflect.TypeFor[NoDataType]()
+	return []string{wire.ContentTypeJSON}
 }
 
 // frozenHandler 固化并返回全局处理链；首次调用时标记服务已启动。
@@ -332,10 +315,10 @@ func (s *Server) frozenHandler() Handler {
 			if h = s.middleware[i](h); h == nil {
 				// 不能跳过该中间件（它可能是鉴权），因此让所有请求失败并告警
 				// The middleware cannot be skipped (it may be auth), so fail every request and warn
-				s.logf("ghttp: global middleware #%d returned a nil handler; all requests will fail with 500", i)
+				s.logf("http: global middleware #%d returned a nil handler; all requests will fail with 500", i)
 				h = func(context.Context, *Request, *Response) error {
-					return HTTPError{Status: http.StatusInternalServerError, Message: ErrInternalServerError.Message,
-						Cause: errors.New("ghttp: global middleware returned a nil handler")}
+					return HTTPError{Status: stdhttp.StatusInternalServerError, Message: ErrInternalServerError.Message,
+						Cause: errors.New("http: global middleware returned a nil handler")}
 				}
 				break
 			}
@@ -346,26 +329,34 @@ func (s *Server) frozenHandler() Handler {
 	return s.handler
 }
 
-// ServeHTTP 实现 http.Handler：先校验路径并匹配路由（使中间件可读取 Request.Route），
+// ServeHTTP 实现 stdhttp.Handler：先校验路径并匹配路由（使中间件可读取 Request.Route），
 // 再执行全局处理链，最后把返回的错误交给错误处理器。
-// ServeHTTP implements http.Handler: it validates the path and matches the route first
+// ServeHTTP implements stdhttp.Handler: it validates the path and matches the route first
 // (so middleware can read Request.Route), runs the global chain, and hands any returned
 // error to the error handler.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	h := s.frozenHandler()
 
 	p := reqRespPool.Get().(*reqRespPair)
 	req, resp := &p.req, &p.resp
-	paramsBuf := req.paramsBuf[:0]
-	*req = Request{Raw: r, paramsBuf: paramsBuf}
-	*resp = Response{Writer: w}
+	// All other fields were cleared when the pair was released.
+	req.Raw = r
+	p.lifecycle.request = r
+	resp.Writer, resp.lifecycle = w, &p.lifecycle
 	defer func() {
 		// 归还前清空字段，避免池内对象持有上一次请求的引用（Raw、query 等）；
 		// 保留 paramsBuf 容量供下次复用。
 		// Clear fields before returning to the pool so it retains no references from
 		// the last request (Raw, query, ...); keep the params buffer capacity.
+		if form := req.multipartForm; form != nil {
+			if err := form.RemoveAll(); err != nil {
+				s.logf("http: remove multipart files: %v", err)
+			}
+		}
 		p.req = Request{paramsBuf: p.req.paramsBuf[:0]}
 		p.resp = Response{}
+		clear(p.lifecycle.after)
+		p.lifecycle = responseLifecycle{after: p.lifecycle.after[:0]}
 		reqRespPool.Put(p)
 	}()
 
@@ -377,13 +368,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			req.Params = req.paramsBuf[:0]
 		}
 		req.matched = req.match.fullPath
+		// 在任何中间件解压或读取请求体前限制传输字节数。只在读取时检查。
+		// Limit wire bytes before any middleware can decode or read the body.
+		if limit := req.match.bodyLimit; limit > 0 && r.Body != nil && r.Body != stdhttp.NoBody {
+			r.Body = stdhttp.MaxBytesReader(w, r.Body, limit)
+		}
 	} else {
 		req.badPath = true
 	}
 
-	ctx := r.Context()
-	if err := h(ctx, req, resp); err != nil {
-		s.handleError(ctx, req, resp, err)
+	defer func() {
+		if len(p.lifecycle.after) != 0 {
+			p.lifecycle.finish()
+		}
+	}()
+	if err := h(r.Context(), req, resp); err != nil {
+		s.handleError(req.Context(), req, resp, err)
 	}
 }
 
@@ -399,13 +399,13 @@ func (s *Server) dispatch(ctx context.Context, req *Request, resp *Response) err
 	}
 
 	r := req.Raw
-	if req.match.tsr && r.Method != http.MethodConnect {
+	if req.match.tsr && r.Method != stdhttp.MethodConnect {
 		if target, ok := tsrPath(r.URL.Path); ok {
 			redirectTrailingSlash(resp, r, target)
 			return nil
 		}
 	}
-	if s.config.fixPath && r.Method != http.MethodConnect {
+	if s.config.fixPath && r.Method != stdhttp.MethodConnect {
 		if target, ok := s.router.fixedPath(r.Method, r.URL.Path); ok && safeRedirectPath(target) {
 			redirectTrailingSlash(resp, r, target)
 			return nil
@@ -414,8 +414,8 @@ func (s *Server) dispatch(ctx context.Context, req *Request, resp *Response) err
 	if s.config.methodNotAllowed {
 		if allow := s.router.allowed(r.URL.Path); len(allow) > 0 {
 			resp.Header().Set("Allow", strings.Join(allowWithOptions(allow), ", "))
-			if r.Method == http.MethodOptions {
-				resp.WriteHeader(http.StatusNoContent)
+			if r.Method == stdhttp.MethodOptions {
+				resp.WriteHeader(stdhttp.StatusNoContent)
 				return nil
 			}
 			return ErrMethodNotAllowed
@@ -431,11 +431,11 @@ func (s *Server) dispatch(ctx context.Context, req *Request, resp *Response) err
 // allowWithOptions adds the automatically answered OPTIONS to the Allow list.
 func allowWithOptions(allow []string) []string {
 	for _, m := range allow {
-		if m == http.MethodOptions {
+		if m == stdhttp.MethodOptions {
 			return allow
 		}
 	}
-	return append(allow, http.MethodOptions)
+	return append(allow, stdhttp.MethodOptions)
 }
 
 // safeRedirectPath 报告 p 是否可作为站内重定向目标（不会被浏览器当作协议相对 URL）。
@@ -449,12 +449,12 @@ func safeRedirectPath(p string) bool {
 // 其他方法用 308。
 // redirectTrailingSlash performs a same-site path redirect (trailing slash or fixed path),
 // keeping the query string; 301 for GET/HEAD, 308 otherwise.
-func redirectTrailingSlash(resp *Response, r *http.Request, target string) {
+func redirectTrailingSlash(resp *Response, r *stdhttp.Request, target string) {
 	u := *r.URL
 	u.Path = target
 	u.RawPath = ""
 	u.Scheme, u.Host, u.User = "", "", nil
-	http.Redirect(resp, r, u.String(), tsrStatus(r.Method))
+	stdhttp.Redirect(resp, r, u.String(), tsrStatus(r.Method))
 }
 
 // handleError 处理请求执行过程中的错误。响应已提交时无法再改写，只记录日志。
@@ -462,12 +462,12 @@ func redirectTrailingSlash(resp *Response, r *http.Request, target string) {
 // can no longer be rewritten, so the error is only logged.
 func (s *Server) handleError(ctx context.Context, req *Request, resp *Response, err error) {
 	if resp.hijacked {
-		s.logf("ghttp: %s %s: error after the connection was hijacked: %s",
+		s.logf("http: %s %s: error after the connection was hijacked: %s",
 			wire.LogToken(req.Raw.Method), wire.LogToken(req.Raw.URL.Path), wire.LogToken(err.Error()))
 		return
 	}
 	if resp.written {
-		s.logf("ghttp: %s %s: error after response was committed: %s",
+		s.logf("http: %s %s: error after response was committed: %s",
 			wire.LogToken(req.Raw.Method), wire.LogToken(req.Raw.URL.Path), wire.LogToken(err.Error()))
 		return
 	}
@@ -513,7 +513,7 @@ var (
 // default NoRoute path. The body and header value are immutable package data.
 func defaultNotFoundHandler(_ context.Context, _ *Request, resp *Response) error {
 	resp.Header()["Content-Type"] = defaultPlainContentType
-	resp.WriteHeader(http.StatusNotFound)
+	resp.WriteHeader(stdhttp.StatusNotFound)
 	_, err := resp.Write(defaultNotFoundBody)
 	return err
 }

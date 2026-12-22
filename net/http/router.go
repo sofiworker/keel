@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"errors"
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 	"path"
 	"slices"
 	"sort"
@@ -13,11 +13,11 @@ import (
 
 // ErrInvalidRoutePath 表示路由路径非法（为空或不以 '/' 开头）。
 // ErrInvalidRoutePath indicates an invalid route path (empty or not starting with '/').
-var ErrInvalidRoutePath = errors.New("ghttp: route path must begin with '/'")
+var ErrInvalidRoutePath = errors.New("http: route path must begin with '/'")
 
 // ErrRouteConflict 表示路由与已注册路由冲突或通配符定义非法。
 // ErrRouteConflict indicates a route conflicts with a registered route or has an invalid wildcard.
-var ErrRouteConflict = errors.New("ghttp: route conflict")
+var ErrRouteConflict = errors.New("http: route conflict")
 
 // router 管理所有路由，每个 HTTP method 一棵 Gin 风格 radix tree。
 // router manages all routes with one Gin-style radix tree per HTTP method.
@@ -60,11 +60,19 @@ func (r *router) treeFor(method string) *radixNode {
 	return nil
 }
 
+// Only a clash with an existing wildcard can use the catch-all fallback.
+// Syntax errors and duplicate registrations must still fail.
+type wildcardConflict struct {
+	existing string
+	message  string
+}
+
+func (e wildcardConflict) Error() string { return e.message }
+
 type catchAllRoute struct {
-	prefix  string
-	name    string
-	path    string
-	handler Handler
+	path      string
+	prefixLen int
+	root      *radixNode
 }
 
 // routeMatch 是一次路由查找的结果。
@@ -72,7 +80,8 @@ type catchAllRoute struct {
 type routeMatch struct {
 	// handler 是匹配到的处理器，未匹配时为 nil
 	// handler is the matched handler, nil when not matched
-	handler Handler
+	handler   Handler
+	bodyLimit int64
 
 	// params 是路径参数
 	// params are the path parameters
@@ -106,35 +115,40 @@ func (r *router) addRoute(route Route) error {
 		return err
 	}
 	if route.compiledHandler == nil {
-		return fmt.Errorf("ghttp: nil handler for %s %s", route.Method, path)
+		return fmt.Errorf("http: nil handler for %s %s", route.Method, path)
 	}
-
 	root := r.treeFor(route.Method)
-	if root == nil {
+	newTree := root == nil
+	if newTree {
 		root = &radixNode{fullPath: "/"}
 	}
 
-	// radix tree 沿用 Gin 实现，在冲突时 panic；在此转换为错误。
-	// The radix tree follows Gin and panics on conflicts; convert to an error here.
-	if err := addRadixRoute(root, path, route.compiledHandler); err != nil {
-		if strings.Contains(path, "*") && strings.Contains(err.Error(), "conflicts with existing wildcard") {
-			i := strings.IndexByte(path, '*')
-			for _, existing := range r.catchAll[route.Method] {
-				if existing.path == path {
-					return fmt.Errorf("%w: route already registered for %s %s", ErrRouteConflict, route.Method, path)
-				}
-			}
-			r.catchAll[route.Method] = append(r.catchAll[route.Method], catchAllRoute{
-				prefix: path[:i], name: path[i+1:], path: path, handler: route.compiledHandler,
-			})
-			return nil
+	if err := addRadixRoute(root, path, route.compiledHandler, route.compiledBodyLimit); err != nil {
+		var conflict wildcardConflict
+		prefixLen := strings.IndexByte(path, '*')
+		if prefixLen < 0 || !errors.As(err, &conflict) || conflict.existing == path {
+			return err
 		}
-		return err
+		// 让独立的树校验并匹配整个模板，包括前缀里的路径参数。
+		// A separate tree validates and matches the full template, including prefix params.
+		fallbacks := r.catchAll[route.Method]
+		pos := len(fallbacks)
+		for i, other := range fallbacks {
+			if other.path == path {
+				return fmt.Errorf("%w: route already registered for %s %s", ErrRouteConflict, route.Method, path)
+			}
+			if other.prefixLen < prefixLen {
+				pos = i
+				break
+			}
+		}
+		fallback := catchAllRoute{path: path, prefixLen: prefixLen, root: &radixNode{}}
+		if err := addRadixRoute(fallback.root, path, route.compiledHandler, route.compiledBodyLimit); err != nil {
+			return err
+		}
+		r.catchAll[route.Method] = slices.Insert(fallbacks, pos, fallback)
 	}
-
-	// 仅在插入成功后登记新树，避免失败时留下空树
-	// Only record a new tree after a successful insert to avoid leaving an empty tree
-	if r.treeFor(route.Method) == nil {
+	if newTree {
 		r.trees = append(r.trees, methodTree{method: route.Method, root: root})
 	}
 	if n := countParams(path); n > r.maxParams {
@@ -143,13 +157,17 @@ func (r *router) addRoute(route Route) error {
 	return nil
 }
 
-func addRadixRoute(root *radixNode, path string, handler Handler) (err error) {
+func addRadixRoute(root *radixNode, path string, handler Handler, bodyLimit int64) (err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = fmt.Errorf("%w: %v", ErrRouteConflict, rec)
+			if conflict, ok := rec.(wildcardConflict); ok {
+				err = fmt.Errorf("%w: %w", ErrRouteConflict, conflict)
+			} else {
+				err = fmt.Errorf("%w: %v", ErrRouteConflict, rec)
+			}
 		}
 	}()
-	root.addRoute(path, handler)
+	root.addRoute(path, handler).bodyLimit = bodyLimit
 	return nil
 }
 
@@ -173,107 +191,49 @@ func (r *router) lookup(method, path string) routeMatch {
 // handler exists (for example, while building Allow for a 405). It deliberately
 // does not create a Params slice, so a miss does not escape a local buffer.
 func (r *router) lookupNoParams(method, path string) routeMatch {
-	root := r.treeFor(method)
-	if root == nil {
-		return r.lookupCatchAllNoParams(method, path)
-	}
-	if r.maxParams == 0 {
-		value := root.getValue(path, nil, nil, false)
-		return routeMatch{handler: value.handler, fullPath: value.fullPath, tsr: value.tsr}
-	}
-	skipped := r.getSkipped()
-	value := root.getValue(path, nil, skipped, false)
-	r.putSkipped(skipped)
-	m := routeMatch{handler: value.handler, fullPath: value.fullPath, tsr: value.tsr}
-	if m.handler == nil {
-		if fallback := r.lookupCatchAll(method, path); fallback.handler != nil {
-			return fallback
-		}
-	}
-	return m
-}
-
-func (r *router) lookupCatchAllNoParams(method, requestPath string) routeMatch {
-	var best *catchAllRoute
-	for i := range r.catchAll[method] {
-		candidate := &r.catchAll[method][i]
-		if !strings.HasPrefix(requestPath, candidate.prefix) {
-			continue
-		}
-		if strings.HasSuffix(candidate.prefix, "/") {
-			if len(requestPath) <= len(candidate.prefix)-1 {
-				continue
-			}
-		} else if len(requestPath) <= len(candidate.prefix) || requestPath[len(candidate.prefix)] != '/' {
-			continue
-		}
-		if best == nil || len(candidate.prefix) > len(best.prefix) {
-			best = candidate
-		}
-	}
-	if best == nil {
-		return routeMatch{}
-	}
-	return routeMatch{handler: best.handler, fullPath: best.path}
+	return r.lookupTree(method, path, nil)
 }
 
 func (r *router) lookupWithParams(method, path string, params *Params) routeMatch {
+	if params == nil && r.maxParams != 0 {
+		var local Params
+		params = &local
+	}
+	return r.lookupTree(method, path, params)
+}
+
+func (r *router) lookupTree(method, path string, params *Params) routeMatch {
 	root := r.treeFor(method)
 	if root == nil {
-		return r.lookupCatchAll(method, path)
+		return routeMatch{}
 	}
-
 	var value nodeValue
 	if r.maxParams == 0 {
 		value = root.getValue(path, nil, nil, false)
 	} else {
-		if params == nil {
-			var local Params
-			params = &local
-		}
 		skipped := r.getSkipped()
 		value = root.getValue(path, params, skipped, false)
 		r.putSkipped(skipped)
+		if value.handler == nil {
+			for _, fallback := range r.catchAll[method] {
+				if params != nil {
+					*params = (*params)[:0]
+				}
+				v := fallback.root.getValue(path, params, nil, false)
+				if v.handler != nil {
+					value = v
+					break
+				}
+				value.tsr = value.tsr || v.tsr
+			}
+		}
 	}
 
-	m := routeMatch{handler: value.handler, fullPath: value.fullPath, tsr: value.tsr}
+	m := routeMatch{handler: value.handler, bodyLimit: value.bodyLimit, fullPath: value.fullPath, tsr: value.tsr}
 	if value.handler != nil && value.params != nil {
 		m.params = *value.params
 	}
-	if m.handler == nil {
-		if fallback := r.lookupCatchAll(method, path); fallback.handler != nil {
-			return fallback
-		}
-	}
 	return m
-}
-
-func (r *router) lookupCatchAll(method, requestPath string) routeMatch {
-	var best *catchAllRoute
-	for i := range r.catchAll[method] {
-		candidate := &r.catchAll[method][i]
-		if !strings.HasPrefix(requestPath, candidate.prefix) {
-			continue
-		}
-		if strings.HasSuffix(candidate.prefix, "/") {
-			if len(requestPath) <= len(candidate.prefix)-1 {
-				continue
-			}
-		} else if len(requestPath) <= len(candidate.prefix) || requestPath[len(candidate.prefix)] != '/' {
-			continue
-		}
-		if best == nil || len(candidate.prefix) > len(best.prefix) {
-			best = candidate
-		}
-	}
-	if best == nil {
-		return routeMatch{}
-	}
-	valueStart := len(best.prefix)
-	if strings.HasSuffix(best.prefix, "/") {
-		valueStart--
-	}
-	return routeMatch{handler: best.handler, fullPath: best.path, params: Params{{Key: best.name, Value: requestPath[valueStart:]}}}
 }
 
 // match 匹配路由；HEAD 请求在没有显式 HEAD 路由时回退到 GET。
@@ -294,11 +254,11 @@ func (r *router) find(method, path string) routeMatch {
 
 func (r *router) findWithParams(method, path string, params *Params) routeMatch {
 	m := r.lookupWithParams(method, path, params)
-	if m.handler == nil && method == http.MethodHead {
+	if m.handler == nil && method == stdhttp.MethodHead {
 		if params != nil {
 			*params = (*params)[:0]
 		}
-		if g := r.lookupWithParams(http.MethodGet, path, params); g.handler != nil || (!m.tsr && g.tsr) {
+		if g := r.lookupWithParams(stdhttp.MethodGet, path, params); g.handler != nil || (!m.tsr && g.tsr) {
 			return g
 		}
 	}
@@ -316,23 +276,16 @@ func (r *router) allowed(path string) []string {
 		}
 		methods = append(methods, t.method)
 		switch t.method {
-		case http.MethodGet:
+		case stdhttp.MethodGet:
 			hasGet = true
-		case http.MethodHead:
+		case stdhttp.MethodHead:
 			hasHead = true
-		}
-	}
-	for method := range r.catchAll {
-		// 同一方法可能同时存在树内 catch-all 与回退表条目，去重避免 Allow 重复
-		// one method may have both an in-tree catch-all and a fallback entry; dedupe
-		if m := r.lookupCatchAll(method, path); m.handler != nil && !slices.Contains(methods, method) {
-			methods = append(methods, method)
 		}
 	}
 	// GET 隐式提供 HEAD
 	// GET implicitly provides HEAD
 	if hasGet && !hasHead {
-		methods = append(methods, http.MethodHead)
+		methods = append(methods, stdhttp.MethodHead)
 	}
 	sort.Strings(methods)
 	return methods
@@ -387,10 +340,10 @@ func tsrPath(path string) (string, bool) {
 // tsrStatus 返回尾斜杠重定向的状态码：GET/HEAD 用 301，其他方法用 308 以保留方法与请求体。
 // tsrStatus returns the TSR status code: 301 for GET/HEAD, 308 otherwise to keep method and body.
 func tsrStatus(method string) int {
-	if method == http.MethodGet || method == http.MethodHead {
-		return http.StatusMovedPermanently
+	if method == stdhttp.MethodGet || method == stdhttp.MethodHead {
+		return stdhttp.StatusMovedPermanently
 	}
-	return http.StatusPermanentRedirect
+	return stdhttp.StatusPermanentRedirect
 }
 
 // fixedPath 尝试修正请求路径：先用 path.Clean 清理多余的 '/'，再做大小写不敏感匹配（同时允许
@@ -402,8 +355,9 @@ func tsrStatus(method string) int {
 // falls back to the GET tree.
 func (r *router) fixedPath(method, p string) (string, bool) {
 	root := r.treeFor(method)
-	if root == nil && method == http.MethodHead {
-		root = r.treeFor(http.MethodGet)
+	if root == nil && method == stdhttp.MethodHead {
+		method = stdhttp.MethodGet
+		root = r.treeFor(method)
 	}
 	if root == nil {
 		return "", false
@@ -413,6 +367,13 @@ func (r *router) fixedPath(method, p string) (string, bool) {
 		clean += "/"
 	}
 	fixed, ok := root.findCaseInsensitivePath(clean, true)
+	if !ok {
+		for _, fallback := range r.catchAll[method] {
+			if fixed, ok = fallback.root.findCaseInsensitivePath(clean, true); ok {
+				break
+			}
+		}
+	}
 	if !ok || string(fixed) == p {
 		return "", false
 	}

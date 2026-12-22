@@ -38,7 +38,7 @@ func TestConfigLoading(t *testing.T) {
 	assert := assert.New(t)
 
 	// 创建临时目录和配置文件
-	tempDir, err := os.MkdirTemp("", "gconfig_test")
+	tempDir, err := os.MkdirTemp("", "config_test")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 
@@ -93,7 +93,7 @@ func TestConfigLoading(t *testing.T) {
 
 func TestConfigTypedAccessors(t *testing.T) {
 	assert := assert.New(t)
-	tempDir, err := os.MkdirTemp("", "gconfig_accessors")
+	tempDir, err := os.MkdirTemp("", "config_accessors")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 
@@ -225,7 +225,7 @@ func TestConfigFileNotFound(t *testing.T) {
 func TestUnmarshalError(t *testing.T) {
 	assert := assert.New(t)
 
-	tempDir, err := os.MkdirTemp("", "gconfig_unmarshal_test")
+	tempDir, err := os.MkdirTemp("", "config_unmarshal_test")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 
@@ -248,7 +248,7 @@ func TestUnmarshalError(t *testing.T) {
 func TestUnmarshalImplicitLoad(t *testing.T) {
 	assert := assert.New(t)
 
-	tempDir, err := os.MkdirTemp("", "gconfig_implicit_load")
+	tempDir, err := os.MkdirTemp("", "config_implicit_load")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 
@@ -282,7 +282,7 @@ server-port: "9090"
 server_mode: "debug"
 enable_feature: "true"
 `
-	tempDir, err := os.MkdirTemp("", "gconfig_default_tag")
+	tempDir, err := os.MkdirTemp("", "config_default_tag")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 	configFilePath := setupTestFile(t, tempDir, "config4.yaml", configContent)
@@ -309,7 +309,7 @@ func TestUnmarshalWithPerCallDecoderOption(t *testing.T) {
 	}
 
 	configContent := `serverPort: 8888`
-	tempDir, err := os.MkdirTemp("", "gconfig_override_tag")
+	tempDir, err := os.MkdirTemp("", "config_override_tag")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 	configFilePath := setupTestFile(t, tempDir, "config5.yaml", configContent)
@@ -341,7 +341,7 @@ func TestDecoderOptionsMerging(t *testing.T) {
 	}
 
 	configContent := "host: \"localhost\"\nunknown: true\n"
-	tempDir, err := os.MkdirTemp("", "gconfig_merging_test")
+	tempDir, err := os.MkdirTemp("", "config_merging_test")
 	assert.NoError(err)
 	defer os.RemoveAll(tempDir)
 	configFilePath := setupTestFile(t, tempDir, "config.yaml", configContent)

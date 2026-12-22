@@ -1,7 +1,7 @@
-package ghttp
+package http
 
 import (
-	"net/http"
+	stdhttp "net/http"
 	"testing"
 )
 
@@ -17,7 +17,7 @@ func TestSetContentTypeHeaderUsesSharedFrameworkValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.contentType, func(t *testing.T) {
-			h := make(http.Header)
+			h := make(stdhttp.Header)
 			setContentTypeHeader(h, tt.contentType)
 			if got := h["Content-Type"]; len(got) != 1 || got[0] != tt.contentType {
 				t.Fatalf("Content-Type = %#v, want %q", got, tt.contentType)

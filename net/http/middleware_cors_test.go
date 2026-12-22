@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -14,7 +14,7 @@ func corsDo(t *testing.T, cfg CORSConfig, method string, hdr map[string]string) 
 	s := NewServer()
 	s.Use(CORS(cfg))
 	h := func(_ context.Context, _ *Request, resp *Response) error { _, _ = resp.Write([]byte("OK")); return nil }
-	if err := s.Register(Route{Method: http.MethodGet, Path: "/t", compiledHandler: h}); err != nil {
+	if err := s.Register(Route{Method: stdhttp.MethodGet, Path: "/t", compiledHandler: h}); err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()

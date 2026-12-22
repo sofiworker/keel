@@ -21,10 +21,10 @@ import (
 // with WithUnlimitedResponseBody, or switch to stream mode.
 const defaultResponseBodyLimit int64 = 32 << 20
 
-// Logger 是 client 的日志契约：一个由调用方注入的最小接口，方法名与 ghttp server 的
-// Logger 保持一致，因此同一份实现（如 glog 适配器）可在两侧复用。
+// Logger 是 client 的日志契约：一个由调用方注入的最小接口，方法名与 http server 的
+// Logger 保持一致，因此同一份实现（如 log 适配器）可在两侧复用。
 // Logger is the client's logging contract: a minimal interface injected by the caller
-// whose method names match the ghttp server's Logger, so one implementation (a glog
+// whose method names match the http server's Logger, so one implementation (a log
 // adapter, say) serves both sides.
 type Logger interface {
 	Debugf(format string, args ...any)
@@ -266,9 +266,9 @@ func (c *Client) CloseIdleConnections() {
 
 // ——— 中间件与 Hook ——— //
 
-// Use 追加请求中间件（洋葱序：先追加的最外层、最先执行），与 ghttp.Server.Use 语义一致。
+// Use 追加请求中间件（洋葱序：先追加的最外层、最先执行），与 http.Server.Use 语义一致。
 // Use appends request middleware (onion order: the first appended is outermost and runs
-// first), matching ghttp.Server.Use.
+// first), matching http.Server.Use.
 func (c *Client) Use(mw ...RequestMiddleware) *Client {
 	c.reqMiddleware = append(c.reqMiddleware, mw...)
 	c.rebuildHandlers()

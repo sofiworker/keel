@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -34,10 +34,10 @@ func newRoutingServer(t *testing.T, routes ...Route) *Server {
 // TestServerTrailingSlashRedirect tests TSR: 301 for GET/HEAD, 308 otherwise, keeping the query.
 func TestServerTrailingSlashRedirect(t *testing.T) {
 	s := newRoutingServer(t,
-		Raw(http.MethodGet, "/users", textHandler("users")),
-		Raw(http.MethodPost, "/users", textHandler("create")),
-		Raw(http.MethodGet, "/docs/", textHandler("docs")),
-		Raw(http.MethodGet, "/users/:id/", textHandler("user")),
+		Raw(stdhttp.MethodGet, "/users", textHandler("users")),
+		Raw(stdhttp.MethodPost, "/users", textHandler("create")),
+		Raw(stdhttp.MethodGet, "/docs/", textHandler("docs")),
+		Raw(stdhttp.MethodGet, "/users/:id/", textHandler("user")),
 	)
 
 	tests := []struct {
@@ -47,12 +47,12 @@ func TestServerTrailingSlashRedirect(t *testing.T) {
 		status   int
 		location string
 	}{
-		{"GET strip slash", http.MethodGet, "/users/", http.StatusMovedPermanently, "/users"},
-		{"HEAD strip slash", http.MethodHead, "/users/", http.StatusMovedPermanently, "/users"},
-		{"POST strip slash keeps method", http.MethodPost, "/users/", http.StatusPermanentRedirect, "/users"},
-		{"GET add slash", http.MethodGet, "/docs", http.StatusMovedPermanently, "/docs/"},
-		{"param add slash", http.MethodGet, "/users/42", http.StatusMovedPermanently, "/users/42/"},
-		{"query preserved", http.MethodGet, "/users/?page=2&q=a", http.StatusMovedPermanently, "/users?page=2&q=a"},
+		{"GET strip slash", stdhttp.MethodGet, "/users/", stdhttp.StatusMovedPermanently, "/users"},
+		{"HEAD strip slash", stdhttp.MethodHead, "/users/", stdhttp.StatusMovedPermanently, "/users"},
+		{"POST strip slash keeps method", stdhttp.MethodPost, "/users/", stdhttp.StatusPermanentRedirect, "/users"},
+		{"GET add slash", stdhttp.MethodGet, "/docs", stdhttp.StatusMovedPermanently, "/docs/"},
+		{"param add slash", stdhttp.MethodGet, "/users/42", stdhttp.StatusMovedPermanently, "/users/42/"},
+		{"query preserved", stdhttp.MethodGet, "/users/?page=2&q=a", stdhttp.StatusMovedPermanently, "/users?page=2&q=a"},
 	}
 
 	for _, tt := range tests {
@@ -73,8 +73,8 @@ func TestServerTrailingSlashRedirect(t *testing.T) {
 // TestServerTrailingSlashNoRedirect tests that no redirect happens when TSR does not apply.
 func TestServerTrailingSlashNoRedirect(t *testing.T) {
 	s := newRoutingServer(t,
-		Raw(http.MethodGet, "/users", textHandler("users")),
-		Raw(http.MethodGet, "/evil.com", textHandler("evil")),
+		Raw(stdhttp.MethodGet, "/users", textHandler("users")),
+		Raw(stdhttp.MethodGet, "/evil.com", textHandler("evil")),
 	)
 
 	tests := []struct {
@@ -83,9 +83,9 @@ func TestServerTrailingSlashNoRedirect(t *testing.T) {
 		target string
 		status int
 	}{
-		{"exact match", http.MethodGet, "/users", http.StatusOK},
-		{"unknown path", http.MethodGet, "/posts/", http.StatusNotFound},
-		{"method without tree", http.MethodPut, "/users/", http.StatusNotFound},
+		{"exact match", stdhttp.MethodGet, "/users", stdhttp.StatusOK},
+		{"unknown path", stdhttp.MethodGet, "/posts/", stdhttp.StatusNotFound},
+		{"method without tree", stdhttp.MethodPut, "/users/", stdhttp.StatusNotFound},
 	}
 
 	for _, tt := range tests {
@@ -105,9 +105,9 @@ func TestServerTrailingSlashNoRedirect(t *testing.T) {
 // TestServerTrailingSlashOpenRedirect 测试 TSR 不会生成协议相对 URL（开放重定向）。
 // TestServerTrailingSlashOpenRedirect tests that TSR never produces protocol-relative URLs.
 func TestServerTrailingSlashOpenRedirect(t *testing.T) {
-	s := newRoutingServer(t, Raw(http.MethodGet, "/:host/", textHandler("host")))
+	s := newRoutingServer(t, Raw(stdhttp.MethodGet, "/:host/", textHandler("host")))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequest(stdhttp.MethodGet, "/", nil)
 	req.URL.Path = "//evil.com"
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, req)
@@ -115,8 +115,8 @@ func TestServerTrailingSlashOpenRedirect(t *testing.T) {
 	if loc := w.Header().Get("Location"); strings.HasPrefix(loc, "//") {
 		t.Fatalf("open redirect to %q", loc)
 	}
-	if w.Code != http.StatusNotFound {
-		t.Errorf("status = %d, want %d", w.Code, http.StatusNotFound)
+	if w.Code != stdhttp.StatusNotFound {
+		t.Errorf("status = %d, want %d", w.Code, stdhttp.StatusNotFound)
 	}
 }
 
@@ -124,9 +124,9 @@ func TestServerTrailingSlashOpenRedirect(t *testing.T) {
 // TestServerMethodNotAllowed tests 405 with an Allow header when the path exists for other methods.
 func TestServerMethodNotAllowed(t *testing.T) {
 	s := newRoutingServer(t,
-		Raw(http.MethodGet, "/users/:id", textHandler("get")),
-		Raw(http.MethodDelete, "/users/:id", textHandler("delete")),
-		Raw(http.MethodPost, "/items", textHandler("post")),
+		Raw(stdhttp.MethodGet, "/users/:id", textHandler("get")),
+		Raw(stdhttp.MethodDelete, "/users/:id", textHandler("delete")),
+		Raw(stdhttp.MethodPost, "/items", textHandler("post")),
 	)
 
 	tests := []struct {
@@ -136,9 +136,9 @@ func TestServerMethodNotAllowed(t *testing.T) {
 		status int
 		allow  string
 	}{
-		{"get and delete allowed", http.MethodPut, "/users/1", http.StatusMethodNotAllowed, "DELETE, GET, HEAD, OPTIONS"},
-		{"post only", http.MethodGet, "/items", http.StatusMethodNotAllowed, "POST, OPTIONS"},
-		{"missing path is 404", http.MethodPut, "/nothing", http.StatusNotFound, ""},
+		{"get and delete allowed", stdhttp.MethodPut, "/users/1", stdhttp.StatusMethodNotAllowed, "DELETE, GET, HEAD, OPTIONS"},
+		{"post only", stdhttp.MethodGet, "/items", stdhttp.StatusMethodNotAllowed, "POST, OPTIONS"},
+		{"missing path is 404", stdhttp.MethodPut, "/nothing", stdhttp.StatusNotFound, ""},
 	}
 
 	for _, tt := range tests {
@@ -162,14 +162,14 @@ func TestServerHeadFallback(t *testing.T) {
 	mark := func(name string) RawHandlerFunc {
 		return func(_ context.Context, _ *Request, resp *Response) error {
 			called = name
-			resp.WriteHeader(http.StatusNoContent)
+			resp.WriteHeader(stdhttp.StatusNoContent)
 			return nil
 		}
 	}
 	s := newRoutingServer(t,
-		Raw(http.MethodGet, "/a", mark("get-a")),
-		Raw(http.MethodGet, "/b", mark("get-b")),
-		Raw(http.MethodHead, "/b", mark("head-b")),
+		Raw(stdhttp.MethodGet, "/a", mark("get-a")),
+		Raw(stdhttp.MethodGet, "/b", mark("get-b")),
+		Raw(stdhttp.MethodHead, "/b", mark("head-b")),
 	)
 
 	tests := []struct {
@@ -184,7 +184,7 @@ func TestServerHeadFallback(t *testing.T) {
 		t.Run(tt.target, func(t *testing.T) {
 			called = ""
 			w := httptest.NewRecorder()
-			s.ServeHTTP(w, httptest.NewRequest(http.MethodHead, tt.target, nil))
+			s.ServeHTTP(w, httptest.NewRequest(stdhttp.MethodHead, tt.target, nil))
 			if called != tt.want {
 				t.Errorf("called %q, want %q", called, tt.want)
 			}
@@ -197,14 +197,14 @@ func TestServerHeadFallback(t *testing.T) {
 func TestServerRouteParamsAndTemplate(t *testing.T) {
 	var gotParams Params
 	var gotMatched string
-	s := newRoutingServer(t, Raw(http.MethodGet, "/users/:id/files/*path",
+	s := newRoutingServer(t, Raw(stdhttp.MethodGet, "/users/:id/files/*path",
 		func(_ context.Context, req *Request, _ *Response) error {
 			gotParams, gotMatched = req.Params, req.matched
 			return nil
 		}))
 
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/7/files/a/b.txt", nil))
+	s.ServeHTTP(w, httptest.NewRequest(stdhttp.MethodGet, "/users/7/files/a/b.txt", nil))
 
 	want := Params{{Key: "id", Value: "7"}, {Key: "path", Value: "/a/b.txt"}}
 	if !reflect.DeepEqual(gotParams, want) {
@@ -225,13 +225,13 @@ func TestRouterAddRouteErrors(t *testing.T) {
 		routes []Route
 		want   error
 	}{
-		{"invalid path", []Route{{Method: http.MethodGet, Path: "x", compiledHandler: h}}, ErrInvalidRoutePath},
+		{"invalid path", []Route{{Method: stdhttp.MethodGet, Path: "x", compiledHandler: h}}, ErrInvalidRoutePath},
 		{"duplicate", []Route{
-			{Method: http.MethodGet, Path: "/a", compiledHandler: h},
-			{Method: http.MethodGet, Path: "/a", compiledHandler: h},
+			{Method: stdhttp.MethodGet, Path: "/a", compiledHandler: h},
+			{Method: stdhttp.MethodGet, Path: "/a", compiledHandler: h},
 		}, ErrRouteConflict},
-		{"unnamed wildcard", []Route{{Method: http.MethodGet, Path: "/a/:", compiledHandler: h}}, ErrRouteConflict},
-		{"nil handler", []Route{{Method: http.MethodGet, Path: "/a"}}, nil},
+		{"unnamed wildcard", []Route{{Method: stdhttp.MethodGet, Path: "/a/:", compiledHandler: h}}, ErrRouteConflict},
+		{"nil handler", []Route{{Method: stdhttp.MethodGet, Path: "/a"}}, nil},
 	}
 
 	for _, tt := range tests {
@@ -258,10 +258,10 @@ func TestRouterAddRouteErrors(t *testing.T) {
 func TestRouterFailedInsertLeavesNoTree(t *testing.T) {
 	r := newRouter()
 	h := func(context.Context, *Request, *Response) error { return nil }
-	if err := r.addRoute(Route{Method: http.MethodPut, Path: "/a/:", compiledHandler: h}); err == nil {
+	if err := r.addRoute(Route{Method: stdhttp.MethodPut, Path: "/a/:", compiledHandler: h}); err == nil {
 		t.Fatal("expected error")
 	}
-	if r.treeFor(http.MethodPut) != nil {
+	if r.treeFor(stdhttp.MethodPut) != nil {
 		t.Error("tree recorded after failed insert")
 	}
 }
@@ -314,11 +314,11 @@ func TestTSRPath(t *testing.T) {
 // TestTSRStatus tests redirect status code selection.
 func TestTSRStatus(t *testing.T) {
 	tests := map[string]int{
-		http.MethodGet:    http.StatusMovedPermanently,
-		http.MethodHead:   http.StatusMovedPermanently,
-		http.MethodPost:   http.StatusPermanentRedirect,
-		http.MethodPut:    http.StatusPermanentRedirect,
-		http.MethodDelete: http.StatusPermanentRedirect,
+		stdhttp.MethodGet:    stdhttp.StatusMovedPermanently,
+		stdhttp.MethodHead:   stdhttp.StatusMovedPermanently,
+		stdhttp.MethodPost:   stdhttp.StatusPermanentRedirect,
+		stdhttp.MethodPut:    stdhttp.StatusPermanentRedirect,
+		stdhttp.MethodDelete: stdhttp.StatusPermanentRedirect,
 	}
 	for method, want := range tests {
 		if got := tsrStatus(method); got != want {
@@ -331,12 +331,12 @@ func TestTSRStatus(t *testing.T) {
 // BenchmarkServerServeHTTPParam measures the server's real routing path with params.
 func BenchmarkServerServeHTTPParam(b *testing.B) {
 	s := NewServer()
-	if err := s.Register(Raw(http.MethodGet, "/users/:id", func(context.Context, *Request, *Response) error {
+	if err := s.Register(Raw(stdhttp.MethodGet, "/users/:id", func(context.Context, *Request, *Response) error {
 		return nil
 	})); err != nil {
 		b.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/users/42", nil)
+	req := httptest.NewRequest(stdhttp.MethodGet, "/users/42", nil)
 	w := httptest.NewRecorder()
 	b.ReportAllocs()
 	for b.Loop() {

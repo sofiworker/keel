@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	DriverName = "gsql-driver"
+	DriverName = "db-driver"
 )
 
 // Executor 定义了执行 SQL 操作的接口，DB 和 Tx 都需要实现这个接口

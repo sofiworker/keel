@@ -1,13 +1,13 @@
-// Package cachetest 提供按能力拆分的 gcache 契约一致性套件。
+// Package cachetest 提供按能力拆分的 cache 契约一致性套件。
 // 每个 Run* 只验证一种能力，实现支持哪些就跑哪些，因此无需按具体类型开洞。
 // 注入自建后端的用户可以 import 本包自证实现符合契约。
-// Package cachetest provides gcache conformance suites split by capability. Each Run* checks
+// Package cachetest provides cache conformance suites split by capability. Each Run* checks
 // one capability, so an implementation runs exactly the suites it supports and no suite needs
 // to special-case a concrete type. Users injecting their own backend can import this package
 // to prove their implementation honours the contracts.
 //
-// 本包只依赖标准库 testing，不破坏 gcache 的零第三方依赖约束。
-// It depends only on the standard library's testing package, preserving gcache's
+// 本包只依赖标准库 testing，不破坏 cache 的零第三方依赖约束。
+// It depends only on the standard library's testing package, preserving cache's
 // zero-third-party-dependency constraint.
 package cachetest
 
@@ -22,10 +22,10 @@ import (
 	"github.com/sofiworker/keel/cache"
 )
 
-// RunKV 验证 gcache.KV 契约：读写、覆盖、未命中、删除幂等与返回值所有权。
-// RunKV verifies the gcache.KV contract: read/write, overwrite, miss, idempotent delete
+// RunKV 验证 cache.KV 契约：读写、覆盖、未命中、删除幂等与返回值所有权。
+// RunKV verifies the cache.KV contract: read/write, overwrite, miss, idempotent delete
 // and ownership of returned values.
-func RunKV(t *testing.T, c gcache.KV) {
+func RunKV(t *testing.T, c cache.KV) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -62,7 +62,7 @@ func RunKV(t *testing.T, c gcache.KV) {
 
 	t.Run("Miss", func(t *testing.T) {
 		key := prepareKey(t, c, "absent")
-		if _, err := c.Get(ctx, key); !errors.Is(err, gcache.ErrCacheMiss) {
+		if _, err := c.Get(ctx, key); !errors.Is(err, cache.ErrCacheMiss) {
 			t.Fatalf("Get on absent key = %v, want ErrCacheMiss", err)
 		}
 	})
@@ -89,7 +89,7 @@ func RunKV(t *testing.T, c gcache.KV) {
 		if err := c.Delete(ctx, key); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
-		if _, err := c.Get(ctx, key); !errors.Is(err, gcache.ErrCacheMiss) {
+		if _, err := c.Get(ctx, key); !errors.Is(err, cache.ErrCacheMiss) {
 			t.Fatalf("Get after Delete = %v, want ErrCacheMiss", err)
 		}
 	})
@@ -122,11 +122,11 @@ func RunKV(t *testing.T, c gcache.KV) {
 	})
 }
 
-// RunTTL 验证写入时 TTL，以及可选的 gcache.TTLReader 与 gcache.Expirer；
+// RunTTL 验证写入时 TTL，以及可选的 cache.TTLReader 与 cache.Expirer；
 // 实现未提供对应能力时自动跳过。
-// RunTTL verifies write-time TTL plus the optional gcache.TTLReader and gcache.Expirer,
+// RunTTL verifies write-time TTL plus the optional cache.TTLReader and cache.Expirer,
 // skipping whichever capability the implementation does not provide.
-func RunTTL(t *testing.T, c gcache.KV) {
+func RunTTL(t *testing.T, c cache.KV) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -140,15 +140,15 @@ func RunTTL(t *testing.T, c gcache.KV) {
 		}
 
 		time.Sleep(250 * time.Millisecond)
-		if _, err := c.Get(ctx, key); !errors.Is(err, gcache.ErrCacheMiss) {
+		if _, err := c.Get(ctx, key); !errors.Is(err, cache.ErrCacheMiss) {
 			t.Fatalf("Get after expiry = %v, want ErrCacheMiss", err)
 		}
 	})
 
 	t.Run("TTLReader", func(t *testing.T) {
-		reader, ok := c.(gcache.TTLReader)
+		reader, ok := c.(cache.TTLReader)
 		if !ok {
-			t.Skip("implementation does not provide gcache.TTLReader")
+			t.Skip("implementation does not provide cache.TTLReader")
 		}
 
 		key := prepareKey(t, c, "ttl")
@@ -176,15 +176,15 @@ func RunTTL(t *testing.T, c gcache.KV) {
 		}
 
 		absent := prepareKey(t, c, "ttl-absent")
-		if _, err := reader.TTL(ctx, absent); !errors.Is(err, gcache.ErrCacheMiss) {
+		if _, err := reader.TTL(ctx, absent); !errors.Is(err, cache.ErrCacheMiss) {
 			t.Fatalf("TTL on absent key = %v, want ErrCacheMiss", err)
 		}
 	})
 
 	t.Run("Expirer", func(t *testing.T) {
-		expirer, ok := c.(gcache.Expirer)
+		expirer, ok := c.(cache.Expirer)
 		if !ok {
-			t.Skip("implementation does not provide gcache.Expirer")
+			t.Skip("implementation does not provide cache.Expirer")
 		}
 
 		key := prepareKey(t, c, "expire")
@@ -195,23 +195,23 @@ func RunTTL(t *testing.T, c gcache.KV) {
 			t.Fatalf("Expire: %v", err)
 		}
 		time.Sleep(250 * time.Millisecond)
-		if _, err := c.Get(ctx, key); !errors.Is(err, gcache.ErrCacheMiss) {
+		if _, err := c.Get(ctx, key); !errors.Is(err, cache.ErrCacheMiss) {
 			t.Fatalf("Get after Expire = %v, want ErrCacheMiss", err)
 		}
 
 		absent := prepareKey(t, c, "expire-absent")
-		if err := expirer.Expire(ctx, absent, time.Minute); !errors.Is(err, gcache.ErrCacheMiss) {
+		if err := expirer.Expire(ctx, absent, time.Minute); !errors.Is(err, cache.ErrCacheMiss) {
 			t.Fatalf("Expire on absent key = %v, want ErrCacheMiss", err)
 		}
 	})
 }
 
-// RunCounter 验证 gcache.Counter 契约：从零起算、按 delta 增减。
-// RunCounter verifies the gcache.Counter contract: counters start at zero and move by delta.
-func RunCounter(t *testing.T, c gcache.Counter) {
+// RunCounter 验证 cache.Counter 契约：从零起算、按 delta 增减。
+// RunCounter verifies the cache.Counter contract: counters start at zero and move by delta.
+func RunCounter(t *testing.T, c cache.Counter) {
 	t.Helper()
 	ctx := context.Background()
-	deleter, _ := c.(gcache.Deleter)
+	deleter, _ := c.(cache.Deleter)
 
 	t.Run("StartsFromZero", func(t *testing.T) {
 		key := prepareKey(t, deleter, "fresh")
@@ -251,9 +251,9 @@ func RunCounter(t *testing.T, c gcache.Counter) {
 // prepareKey returns a key reserved for this assertion. A nil d means the implementation
 // cannot delete, so the key falls back to a timestamped one-shot name and residue from a
 // previous run cannot affect the assertion.
-func prepareKey(t *testing.T, d gcache.Deleter, name string) string {
+func prepareKey(t *testing.T, d cache.Deleter, name string) string {
 	t.Helper()
-	base := "gcache-conformance:" + t.Name() + ":" + name
+	base := "cache-conformance:" + t.Name() + ":" + name
 	if d == nil {
 		return fmt.Sprintf("%s:%d", base, time.Now().UnixNano())
 	}

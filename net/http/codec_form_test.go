@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -6,9 +6,10 @@ import (
 	"errors"
 	"io"
 	"mime/multipart"
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -60,7 +61,7 @@ type formAll struct {
 }
 
 func formReq(ct, body string) *Request {
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	r := httptest.NewRequest(stdhttp.MethodPost, "/", strings.NewReader(body))
 	if ct != "" {
 		r.Header.Set("Content-Type", ct)
 	}
@@ -312,7 +313,7 @@ func TestFormInputServer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := coreDo(s, http.MethodPost, tt.path, tt.body, tt.header...)
+			rec := coreDo(s, stdhttp.MethodPost, tt.path, tt.body, tt.header...)
 			if rec.Code != tt.status {
 				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.status, rec.Body.String())
 			}
@@ -381,5 +382,74 @@ func BenchmarkFormInput(b *testing.B) {
 		if _, err := in.Decode(ctx, formReq(formURLEnc, body)); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestFormInputTempFileOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mw     []Middleware
+		status int
+	}{
+		{"direct", nil, 200},
+		{"id", []Middleware{RequestID()}, 200},
+		{"timeout", []Middleware{Timeout(time.Second)}, 200},
+		{"bad-field", []Middleware{Timeout(time.Second), RequestID()}, 400},
+		{"panic", []Middleware{RequestID(), Timeout(time.Second)}, 500},
+		{"caller-owned", []Middleware{RequestID()}, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := url.Values{}
+			if tc.name == "bad-field" {
+				fields.Set("age", "invalid")
+			}
+			ct, body := formMultipart(t, fields, map[string][]string{"doc": {strings.Repeat("a", 256)}})
+			r := formReq(ct, body).Raw
+			if tc.name == "caller-owned" {
+				if err := r.ParseMultipartForm(1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var file *multipart.FileHeader
+			s := coreNewServer(t, nil, Raw("POST", "/", func(ctx context.Context, req *Request, _ *Response) error {
+				_, err := FormInput[formE2E](WithFormMaxMemory(1)).Decode(ctx, req)
+				form := req.Raw.MultipartForm
+				if form == nil || len(form.File["doc"]) != 1 {
+					t.Fatalf("form = %v, err = %v", form, err)
+				}
+				t.Cleanup(func() { _ = form.RemoveAll() })
+				file = form.File["doc"][0]
+				f, openErr := file.Open()
+				if openErr != nil {
+					t.Fatal(openErr)
+				}
+				_, onDisk := f.(*os.File)
+				_ = f.Close()
+				if !onDisk {
+					t.Fatal("expected an on-disk file")
+				}
+				if tc.name == "panic" {
+					panic("handler failed")
+				}
+				return err
+			}))
+			s.Use(RecoveryWithWriter(io.Discard)).Use(tc.mw...)
+			rec := httptest.NewRecorder()
+			s.ServeHTTP(rec, r)
+			if rec.Code != tc.status || file == nil {
+				t.Fatalf("code = %d, file = %v", rec.Code, file)
+			}
+			f, err := file.Open()
+			if err == nil {
+				_ = f.Close()
+			}
+			if tc.name == "caller-owned" {
+				if err != nil {
+					t.Fatalf("pre-parsed form removed: %v", err)
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("temporary file still accessible, err = %v", err)
+			}
+		})
 	}
 }

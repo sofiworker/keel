@@ -1,7 +1,7 @@
-package ghttp
+package http
 
 import (
-	"net/http"
+	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
 	"testing/fstest"
@@ -42,7 +42,7 @@ func staticDo(s *Server, method, target string, hdr map[string]string) *httptest
 
 func TestStaticServeFile(t *testing.T) {
 	s := staticTestServer(t, WithStaticCacheControl("max-age=60"))
-	rec := staticDo(s, http.MethodGet, "/static/a.txt", nil)
+	rec := staticDo(s, stdhttp.MethodGet, "/static/a.txt", nil)
 	if rec.Code != 200 || rec.Body.String() != "hello world" {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}
@@ -56,7 +56,7 @@ func TestStaticServeFile(t *testing.T) {
 
 func TestStaticHead(t *testing.T) {
 	s := staticTestServer(t)
-	rec := staticDo(s, http.MethodHead, "/static/a.txt", nil)
+	rec := staticDo(s, stdhttp.MethodHead, "/static/a.txt", nil)
 	if rec.Code != 200 || rec.Body.Len() != 0 || rec.Header().Get("Content-Length") != "11" {
 		t.Fatalf("got %d len=%d cl=%q", rec.Code, rec.Body.Len(), rec.Header().Get("Content-Length"))
 	}
@@ -64,40 +64,40 @@ func TestStaticHead(t *testing.T) {
 
 func TestStaticRange(t *testing.T) {
 	s := staticTestServer(t)
-	rec := staticDo(s, http.MethodGet, "/static/a.txt", map[string]string{"Range": "bytes=0-4"})
-	if rec.Code != http.StatusPartialContent || rec.Body.String() != "hello" {
+	rec := staticDo(s, stdhttp.MethodGet, "/static/a.txt", map[string]string{"Range": "bytes=0-4"})
+	if rec.Code != stdhttp.StatusPartialContent || rec.Body.String() != "hello" {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 	}
 }
 
 func TestStaticIfModifiedSince(t *testing.T) {
 	s := staticTestServer(t)
-	lm := staticDo(s, http.MethodGet, "/static/a.txt", nil).Header().Get("Last-Modified")
+	lm := staticDo(s, stdhttp.MethodGet, "/static/a.txt", nil).Header().Get("Last-Modified")
 	if lm == "" {
 		t.Fatal("missing Last-Modified")
 	}
-	rec := staticDo(s, http.MethodGet, "/static/a.txt", map[string]string{"If-Modified-Since": lm})
-	if rec.Code != http.StatusNotModified {
+	rec := staticDo(s, stdhttp.MethodGet, "/static/a.txt", map[string]string{"If-Modified-Since": lm})
+	if rec.Code != stdhttp.StatusNotModified {
 		t.Fatalf("got %d, want 304", rec.Code)
 	}
 }
 
 func TestStaticDirectory(t *testing.T) {
 	s := staticTestServer(t)
-	if rec := staticDo(s, http.MethodGet, "/static/empty/", nil); rec.Code != 404 {
+	if rec := staticDo(s, stdhttp.MethodGet, "/static/empty/", nil); rec.Code != 404 {
 		t.Errorf("dir without index: %d", rec.Code)
 	}
-	if rec := staticDo(s, http.MethodGet, "/static/sub/", nil); rec.Code != 200 || rec.Body.String() != "<h1>sub</h1>" {
+	if rec := staticDo(s, stdhttp.MethodGet, "/static/sub/", nil); rec.Code != 200 || rec.Body.String() != "<h1>sub</h1>" {
 		t.Errorf("dir with index: %d %q", rec.Code, rec.Body.String())
 	}
-	if rec := staticDo(s, http.MethodGet, "/static/sub", nil); rec.Code != 200 {
+	if rec := staticDo(s, stdhttp.MethodGet, "/static/sub", nil); rec.Code != 200 {
 		t.Errorf("dir without slash: %d", rec.Code)
 	}
-	if rec := staticDo(s, http.MethodGet, "/static/", nil); rec.Code != 200 || rec.Body.String() != "<h1>root</h1>" {
+	if rec := staticDo(s, stdhttp.MethodGet, "/static/", nil); rec.Code != 200 || rec.Body.String() != "<h1>root</h1>" {
 		t.Errorf("root: %d %q", rec.Code, rec.Body.String())
 	}
 	off := staticTestServer(t, WithStaticIndex(false))
-	if rec := staticDo(off, http.MethodGet, "/static/sub/", nil); rec.Code != 404 {
+	if rec := staticDo(off, stdhttp.MethodGet, "/static/sub/", nil); rec.Code != 404 {
 		t.Errorf("index disabled: %d", rec.Code)
 	}
 }
@@ -112,12 +112,12 @@ func TestStaticNotFoundAndTraversal(t *testing.T) {
 		"/static/..%2fa.txt",
 		"/static/%5ca.txt",
 	} {
-		rec := staticDo(s, http.MethodGet, target, nil)
+		rec := staticDo(s, stdhttp.MethodGet, target, nil)
 		if rec.Code == 200 {
 			t.Errorf("%s served 200: %q", target, rec.Body.String())
 		}
 	}
-	if rec := staticDo(s, http.MethodGet, "/static/missing.txt", nil); rec.Code != 404 {
+	if rec := staticDo(s, stdhttp.MethodGet, "/static/missing.txt", nil); rec.Code != 404 {
 		t.Errorf("missing: %d", rec.Code)
 	}
 }
@@ -143,7 +143,7 @@ func TestStaticName(t *testing.T) {
 func TestStaticPrecompressed(t *testing.T) {
 	s := staticTestServer(t, WithStaticPrecompressed())
 
-	rec := staticDo(s, http.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "gzip, br"})
+	rec := staticDo(s, stdhttp.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "gzip, br"})
 	if rec.Body.String() != "BRDATA" || rec.Header().Get("Content-Encoding") != "br" {
 		t.Errorf("br: %q enc=%q", rec.Body.String(), rec.Header().Get("Content-Encoding"))
 	}
@@ -154,12 +154,12 @@ func TestStaticPrecompressed(t *testing.T) {
 		t.Errorf("Vary = %q", rec.Header().Get("Vary"))
 	}
 
-	rec = staticDo(s, http.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "gzip"})
+	rec = staticDo(s, stdhttp.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "gzip"})
 	if rec.Body.String() != "GZDATA" || rec.Header().Get("Content-Encoding") != "gzip" {
 		t.Errorf("gzip: %q", rec.Body.String())
 	}
 
-	rec = staticDo(s, http.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "br;q=0, gzip;q=0"})
+	rec = staticDo(s, stdhttp.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "br;q=0, gzip;q=0"})
 	if rec.Body.String() != "plain js" || rec.Header().Get("Content-Encoding") != "" {
 		t.Errorf("rejected: %q", rec.Body.String())
 	}
@@ -167,14 +167,14 @@ func TestStaticPrecompressed(t *testing.T) {
 		t.Errorf("Vary on plain = %q", rec.Header().Get("Vary"))
 	}
 
-	rec = staticDo(s, http.MethodGet, "/static/unknown.zzzunk", map[string]string{"Accept-Encoding": "gzip"})
+	rec = staticDo(s, stdhttp.MethodGet, "/static/unknown.zzzunk", map[string]string{"Accept-Encoding": "gzip"})
 	if rec.Header().Get("Content-Type") != "application/octet-stream" || rec.Body.String() != "gz" {
 		t.Errorf("unknown ext: ct=%q body=%q", rec.Header().Get("Content-Type"), rec.Body.String())
 	}
 
 	// 未启用预压缩时忽略 .gz。
 	plain := staticTestServer(t)
-	rec = staticDo(plain, http.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "gzip"})
+	rec = staticDo(plain, stdhttp.MethodGet, "/static/app.js", map[string]string{"Accept-Encoding": "gzip"})
 	if rec.Body.String() != "plain js" {
 		t.Errorf("disabled precompressed served %q", rec.Body.String())
 	}

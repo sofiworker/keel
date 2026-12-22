@@ -1,4 +1,4 @@
-package glog
+package log
 
 import (
 	"context"
@@ -40,7 +40,7 @@ type Config struct {
 	Development       bool
 	TimeFormat        string
 	// TraceExtractor 从 context 提取 trace_id/span_id；为空则不输出追踪字段。
-	// 避免 glog 核心依赖具体可观测性实现（如 OpenTelemetry）。
+	// 避免 log 核心依赖具体可观测性实现（如 OpenTelemetry）。
 	TraceExtractor func(context.Context) (traceID, spanID string)
 }
 

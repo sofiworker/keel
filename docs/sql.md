@@ -47,3 +47,20 @@ err := db.Tx(func(tx *Tx) error {
 ```
 
 Only the top-level transaction can commit or roll back; nested transactions propagate errors upward.
+
+### Struct tags and SQL files
+
+Migration metadata uses the standard `db` struct tag. The column name is the first
+value, followed by optional migration constraints:
+
+```go
+type User struct {
+    ID   int    `db:"id,pk,auto_increment"`
+    Name string `db:"name,size:128,not_null,index"`
+}
+```
+
+The same `db` tag is used by scanning and query builders. SQL migration files use
+`-- +db Up` and `-- +db Down` section markers. Nested transaction savepoints use
+the `db_sp_<level>` naming convention, and the default migration record table is
+`db_migration`.

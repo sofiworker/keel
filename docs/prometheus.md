@@ -11,7 +11,7 @@ It supplies metrics only and can be combined with another backend's tracer.
 import (
     prom "github.com/prometheus/client_golang/prometheus"
     "github.com/prometheus/client_golang/prometheus/promhttp"
-    gotel "github.com/sofiworker/keel/otel"
+    otel "github.com/sofiworker/keel/otel"
     promadapter "github.com/sofiworker/keel/otel/adapters/prometheus"
 )
 
@@ -20,11 +20,11 @@ meter, err := promadapter.NewMeter(registry)
 if err != nil {
     return err
 }
-requests, err := meter.Counter("http.requests", gotel.WithAttributeKeys("method", "route"))
+requests, err := meter.Counter("http.requests", otel.WithAttributeKeys("method", "route"))
 if err != nil {
     return err
 }
-requests.Increment(ctx, gotel.KV("method", "GET"), gotel.KV("route", "/users/:id"))
+requests.Increment(ctx, otel.KV("method", "GET"), otel.KV("route", "/users/:id"))
 handler := promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
 _ = handler
 ```

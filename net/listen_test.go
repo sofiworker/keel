@@ -1,11 +1,11 @@
 //go:build linux || darwin || freebsd || netbsd || openbsd || dragonfly || windows || aix || solaris
 
-package gnet
+package net
 
 import (
 	"context"
 	"io"
-	"net"
+	stdnet "net"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,10 +14,10 @@ import (
 )
 
 // TestListenStdlibHTTPServer 覆盖核心目标场景：标准库 http.Server 直接
-// 消费引擎驱动的 Listener/Conn（ghttp 经 Serve(ln) 同理，零改动）。
+// 消费引擎驱动的 Listener/Conn（http 经 Serve(ln) 同理，零改动）。
 //
 // TestListenStdlibHTTPServer covers the key scenario: a stdlib http.Server
-// consuming the engine-driven Listener/Conn directly (ghttp works the same
+// consuming the engine-driven Listener/Conn directly (http works the same
 // via Serve(ln) with zero changes).
 func TestListenStdlibHTTPServer(t *testing.T) {
 	ln, err := Listen("127.0.0.1:0")
@@ -53,7 +53,7 @@ func TestListenStdlibHTTPServer(t *testing.T) {
 	}
 }
 
-// TestListenRawConn 覆盖裸 net.Conn 语义：读写、截止时间、半关闭。
+// TestListenRawConn 覆盖裸 stdnet.Conn 语义：读写、截止时间、半关闭。
 func TestListenRawConn(t *testing.T) {
 	ln, err := Listen("127.0.0.1:0")
 	if err != nil {
@@ -61,14 +61,14 @@ func TestListenRawConn(t *testing.T) {
 	}
 	defer ln.Close()
 
-	accCh := make(chan net.Conn, 1)
+	accCh := make(chan stdnet.Conn, 1)
 	go func() {
 		c, err := ln.Accept()
 		if err == nil {
 			accCh <- c
 		}
 	}()
-	client, err := net.Dial("tcp", ln.Addr().String())
+	client, err := stdnet.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestListenRawConn(t *testing.T) {
 	// 半关闭：客户端 CloseWrite，服务端应读到 EOF。
 	// 刷新读截止（前面设的 40ms 截止已过期，否则会先于 FIN 命中）。
 	_ = accepted.SetReadDeadline(time.Now().Add(3 * time.Second))
-	tc := client.(*net.TCPConn)
+	tc := client.(*stdnet.TCPConn)
 	if err := tc.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestListenConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			conn, err := net.Dial("tcp", ln.Addr().String())
+			conn, err := stdnet.Dial("tcp", ln.Addr().String())
 			if err != nil {
 				t.Error(err)
 				return
@@ -226,7 +226,7 @@ func TestListenStartupTimeout(t *testing.T) {
 	if srv.Addr() == nil {
 		t.Fatal("listener did not bind")
 	}
-	rebound, err := net.Listen("tcp4", srv.Addr().String())
+	rebound, err := stdnet.Listen("tcp4", srv.Addr().String())
 	if err != nil {
 		t.Fatalf("listener still bound: %v", err)
 	}

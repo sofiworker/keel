@@ -11,7 +11,7 @@ package actor
 import (
 	"sync"
 
-	"github.com/sofiworker/keel/net"
+	keelnet "github.com/sofiworker/keel/net"
 )
 
 // MessageHandler 在 actor goroutine 上串行处理消息。
@@ -33,7 +33,7 @@ type MessageHandler interface {
 // Worker is an actor owning one conn: conn data and external posts flow
 // through a mailbox processed serially on a single goroutine.
 type Worker struct {
-	conn    gnet.Conn
+	conn    keelnet.Conn
 	handler MessageHandler
 	mailbox chan []byte
 	done    chan struct{}
@@ -43,7 +43,7 @@ type Worker struct {
 
 // SpawnWorker 启动 worker（连接由 worker 独占）。
 // SpawnWorker starts a worker (the conn is owned by the worker).
-func SpawnWorker(conn gnet.Conn, h MessageHandler, mailboxSize int) *Worker {
+func SpawnWorker(conn keelnet.Conn, h MessageHandler, mailboxSize int) *Worker {
 	if mailboxSize <= 0 {
 		mailboxSize = 256
 	}
@@ -81,7 +81,7 @@ func (w *Worker) Stop() {
 
 // Conn 返回 worker 独占的连接。
 // Conn returns the worker's conn.
-func (w *Worker) Conn() gnet.Conn { return w.conn }
+func (w *Worker) Conn() keelnet.Conn { return w.conn }
 
 // shutdown 幂等关闭：关 done、关连接、触发一次 OnClose。
 // shutdown idempotently closes: done, conn, and one OnClose.

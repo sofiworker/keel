@@ -1,11 +1,11 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"crypto/tls"
 	"log"
 	"net"
-	"net/http"
+	stdhttp "net/http"
 	"time"
 )
 
@@ -42,8 +42,8 @@ type serverConfig struct {
 	validatePath      bool
 	methodNotAllowed  bool
 	tlsConfig         *tls.Config
-	protocols         *http.Protocols
-	http2             *http.HTTP2Config
+	protocols         *stdhttp.Protocols
+	http2             *stdhttp.HTTP2Config
 	baseContext       func(net.Listener) context.Context
 	errorLog          *log.Logger
 	logger            Logger
@@ -91,8 +91,9 @@ func WithReadHeaderTimeout(timeout time.Duration) ServerOption {
 	return func(c *serverConfig) { c.readHeaderTimeout = timeout }
 }
 
-// WithWriteTimeout 设置写入超时。
-// WithWriteTimeout sets the write timeout.
+// WithWriteTimeout 设置写入超时。SSEWriter 在支持设置截止时间时对每次写入分别计时。
+// WithWriteTimeout sets the write timeout. SSEWriter applies it per write
+// when the response writer supports deadlines.
 func WithWriteTimeout(timeout time.Duration) ServerOption {
 	return func(c *serverConfig) { c.writeTimeout = timeout }
 }
@@ -162,12 +163,12 @@ func WithRedirectFixedPath() ServerOption {
 	return func(c *serverConfig) { c.fixPath = true }
 }
 
-// WithProtocols 设置底层 http.Server 启用的协议集合（HTTP/1、HTTP/2、明文 HTTP/2）。
+// WithProtocols 设置底层 stdhttp.Server 启用的协议集合（HTTP/1、HTTP/2、明文 HTTP/2）。
 // 未设置时沿用标准库默认值：HTTP/1 总是启用，TLS 下协商 HTTP/2。
-// WithProtocols sets the protocols enabled on the underlying http.Server (HTTP/1,
+// WithProtocols sets the protocols enabled on the underlying stdhttp.Server (HTTP/1,
 // HTTP/2, unencrypted HTTP/2). Unset keeps the stdlib default: HTTP/1 always, HTTP/2
 // negotiated over TLS.
-func WithProtocols(p *http.Protocols) ServerOption {
+func WithProtocols(p *stdhttp.Protocols) ServerOption {
 	return func(c *serverConfig) { c.protocols = p }
 }
 
@@ -178,7 +179,7 @@ func WithProtocols(p *http.Protocols) ServerOption {
 // expose it directly to the internet.
 func WithH2C() ServerOption {
 	return func(c *serverConfig) {
-		p := new(http.Protocols)
+		p := new(stdhttp.Protocols)
 		p.SetHTTP1(true)
 		p.SetHTTP2(true)
 		p.SetUnencryptedHTTP2(true)
@@ -186,10 +187,10 @@ func WithH2C() ServerOption {
 	}
 }
 
-// WithHTTP2Config 设置 HTTP/2 参数（并发流数、帧大小、ping 超时等），透传给 http.Server.HTTP2。
+// WithHTTP2Config 设置 HTTP/2 参数（并发流数、帧大小、ping 超时等），透传给 stdhttp.Server.HTTP2。
 // WithHTTP2Config sets HTTP/2 parameters (concurrent streams, frame size, ping timeouts,
-// ...), passed through to http.Server.HTTP2.
-func WithHTTP2Config(cfg *http.HTTP2Config) ServerOption {
+// ...), passed through to stdhttp.Server.HTTP2.
+func WithHTTP2Config(cfg *stdhttp.HTTP2Config) ServerOption {
 	return func(c *serverConfig) { c.http2 = cfg }
 }
 
@@ -222,9 +223,10 @@ func WithLogger(l Logger) ServerOption {
 }
 
 // WithErrorHandler 设置错误处理器，替换默认的 JSON 错误响应。可用 StatusFromError、
-// ErrorResponseOf 复用默认映射。
+// ErrorResponseOf 复用默认映射。传入的上下文为中间件返回后的 req.Context()。
 // WithErrorHandler sets the error handler, replacing the default JSON error response.
-// StatusFromError and ErrorResponseOf expose the default mapping for reuse.
+// It receives req.Context() after middleware returns. StatusFromError and
+// ErrorResponseOf expose the default mapping for reuse.
 func WithErrorHandler(handler func(context.Context, *Request, *Response, error)) ServerOption {
 	return func(c *serverConfig) { c.errorHandler = handler }
 }

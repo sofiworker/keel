@@ -155,7 +155,7 @@ func (b *Builder) TxContext(ctx context.Context, fn func(tx *Tx) error, opts ...
 // ToSQL generates the final SQL statement and arguments.
 func (b *Builder) ToSQL() (string, []interface{}, error) {
 	if b.table == "" {
-		return "", nil, fmt.Errorf("gsql: table name not specified")
+		return "", nil, fmt.Errorf("sql: table name not specified")
 	}
 	switch b.operation {
 	case opSelect:
@@ -303,7 +303,7 @@ func (b *Builder) buildInsertSQL() (string, []interface{}, error) {
 		return "", nil, err
 	}
 	if len(cols) == 0 {
-		return "", nil, fmt.Errorf("gsql: insert must have values")
+		return "", nil, fmt.Errorf("sql: insert must have values")
 	}
 
 	sb.WriteString("INSERT INTO ")
@@ -333,7 +333,7 @@ func (b *Builder) buildUpdateSQL() (string, []interface{}, error) {
 		return "", nil, err
 	}
 	if len(cols) == 0 {
-		return "", nil, fmt.Errorf("gsql: update must have values")
+		return "", nil, fmt.Errorf("sql: update must have values")
 	}
 
 	sb.WriteString("UPDATE ")
@@ -356,7 +356,7 @@ func (b *Builder) buildUpdateSQL() (string, []interface{}, error) {
 		sb.WriteString(whereClause)
 		queryArgs = append(queryArgs, whereArgs...)
 	} else {
-		return "", nil, fmt.Errorf("gsql: unsafe update without where clause")
+		return "", nil, fmt.Errorf("sql: unsafe update without where clause")
 	}
 
 	return sb.String(), queryArgs, nil
@@ -377,7 +377,7 @@ func (b *Builder) buildDeleteSQL() (string, []interface{}, error) {
 		sb.WriteString(" WHERE ")
 		sb.WriteString(whereClause)
 	} else {
-		return "", nil, fmt.Errorf("gsql: unsafe delete without where clause")
+		return "", nil, fmt.Errorf("sql: unsafe delete without where clause")
 	}
 
 	return sb.String(), whereArgs, nil
@@ -444,7 +444,7 @@ func (b *Builder) buildWhereClause() (string, []interface{}, error) {
 			if sub, ok := arg.(*Builder); ok {
 				subSQL, subArgs, err := sub.ToSQL()
 				if err != nil {
-					return "", nil, fmt.Errorf("gsql: failed to build subquery: %w", err)
+					return "", nil, fmt.Errorf("sql: failed to build subquery: %w", err)
 				}
 				newWherePart = strings.Replace(newWherePart, "?", "("+subSQL+")", 1)
 				finalArgs = append(finalArgs, subArgs...)
@@ -496,7 +496,7 @@ func (b *Builder) extractColumnsAndValues() ([]string, []interface{}, error) {
 		v = v.Elem()
 	}
 	if v.Kind() != reflect.Struct {
-		return nil, nil, fmt.Errorf("gsql: unsupported data type for insert/update: %T", b.values)
+		return nil, nil, fmt.Errorf("sql: unsupported data type for insert/update: %T", b.values)
 	}
 
 	t := v.Type()
@@ -509,7 +509,7 @@ func (b *Builder) extractColumnsAndValues() ([]string, []interface{}, error) {
 		if field.PkgPath != "" {
 			continue
 		}
-		tag := field.Tag.Get("db")
+		tag, _ := parseDBTag(field.Tag.Get(StructTagName))
 		if tag == "" || tag == "-" {
 			continue
 		}

@@ -1,4 +1,4 @@
-package gotel
+package otel
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 )
 
 // ErrInvalidInstrument indicates invalid instrument configuration.
-var ErrInvalidInstrument = errors.New("gotel: invalid instrument")
+var ErrInvalidInstrument = errors.New("otel: invalid instrument")
 
 // InstrumentConfig is shared by adapters. AttributeKeys declares the complete
 // attribute schema: undeclared attributes are ignored; missing values are "".

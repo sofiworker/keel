@@ -1,9 +1,9 @@
-package gnet
+package net
 
 import (
 	"errors"
 	"io"
-	"net"
+	stdnet "net"
 	"strings"
 	"testing"
 	"time"
@@ -35,9 +35,9 @@ func TestMatchHTTP(t *testing.T) {
 }
 
 // dialPipe 建立内存连接并预写数据（写完即关，保证对端可读到 EOF）。
-func dialPipe(t *testing.T, payload string) net.Conn {
+func dialPipe(t *testing.T, payload string) stdnet.Conn {
 	t.Helper()
-	srv, cli := net.Pipe()
+	srv, cli := stdnet.Pipe()
 	go func() {
 		_, _ = io.WriteString(srv, payload)
 		_ = srv.Close()

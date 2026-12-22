@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -28,20 +28,20 @@ func TestMeterRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := []gotel.InstrumentOption{gotel.WithAttributeKeys("method", "route")}
+	opts := []keelotel.InstrumentOption{keelotel.WithAttributeKeys("method", "route")}
 	counter, err := m.Counter("requests", opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	counter.Increment(ctx, gotel.KV("method", "GET"), gotel.KV("extra", "ignored"))
-	counter.Add(ctx, 2, gotel.KV("method", "GET"))
+	counter.Increment(ctx, keelotel.KV("method", "GET"), keelotel.KV("extra", "ignored"))
+	counter.Add(ctx, 2, keelotel.KV("method", "GET"))
 	active, err := m.UpDownCounter("active", opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	active.Add(ctx, 2)
 	active.Add(ctx, -1)
-	histogram, err := m.Histogram("duration", gotel.WithUnit("s"), gotel.WithDescription("duration"), gotel.WithHistogramBoundaries(0.1, 1))
+	histogram, err := m.Histogram("duration", keelotel.WithUnit("s"), keelotel.WithDescription("duration"), keelotel.WithHistogramBoundaries(0.1, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestMeterErrors(t *testing.T) {
 		func(name string) error { _, err := m.Gauge(name); return err },
 	}
 	for _, create := range creators {
-		if err := create(""); !errors.Is(err, gotel.ErrInvalidInstrument) {
+		if err := create(""); !errors.Is(err, keelotel.ErrInvalidInstrument) {
 			t.Fatalf("config error = %v", err)
 		}
 		if err := create("metric"); !errors.Is(err, errSDK) {
@@ -173,7 +173,7 @@ func TestAttributes(t *testing.T) {
 	values := []any{"string", true, 1, int32(2), int64(3), float32(1.5), 2.5, []string{"a"}, []bool{true}, []int{1}, []int64{2}, []float64{3}, uint64(4)}
 	want := []any{"string", true, int64(1), int64(2), int64(3), 1.5, 2.5, []string{"a"}, []bool{true}, []int64{1}, []int64{2}, []float64{3}, "4"}
 	for i, value := range values {
-		got := attributes([]gotel.KeyValue{gotel.KV("key", value)})
+		got := attributes([]keelotel.KeyValue{keelotel.KV("key", value)})
 		if len(got) != 1 || string(got[0].Key) != "key" || !reflect.DeepEqual(got[0].Value.AsInterface(), want[i]) {
 			t.Fatalf("attributes(%#v) = %#v", value, got)
 		}

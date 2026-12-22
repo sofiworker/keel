@@ -1,9 +1,9 @@
-package ghttp
+package http
 
 import (
 	"compress/gzip"
 	"context"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,7 +85,7 @@ var gzPools [12]sync.Pool
 
 func gzPoolIndex(level int) int { return level - gzip.HuffmanOnly }
 
-func gzGet(level int, w http.ResponseWriter) *gzip.Writer {
+func gzGet(level int, w stdhttp.ResponseWriter) *gzip.Writer {
 	p := &gzPools[gzPoolIndex(level)]
 	if v, ok := p.Get().(*gzip.Writer); ok {
 		v.Reset(w)
@@ -125,7 +125,7 @@ func Gzip(opts ...GzipOption) Middleware {
 		return func(ctx context.Context, req *Request, resp *Response) error {
 			gzAddVary(resp.Header())
 			r := req.Raw
-			if r.Method == http.MethodHead || r.Header.Get("Range") != "" ||
+			if resp.Written() || r.Method == stdhttp.MethodHead || r.Header.Get("Range") != "" ||
 				!gzAcceptsGzip(r.Header.Values("Accept-Encoding")) {
 				return next(ctx, req, resp)
 			}
@@ -133,17 +133,24 @@ func Gzip(opts ...GzipOption) Middleware {
 			gw := &gzWriter{orig: orig, cfg: &c}
 			resp.Writer = gw
 			defer func() {
-				gw.close()
+				if !gw.decided && gw.hasStatus {
+					resp.discardBuffered()
+				}
 				resp.Writer = orig
+				if gw.gz != nil {
+					// A panic after commitment still needs a gzip trailer.
+					_ = gw.close()
+				}
 			}()
-			return next(ctx, req, resp)
+			err := next(ctx, req, resp)
+			return joinWriteError(err, gw.close())
 		}
 	}
 }
 
 // gzAddVary 幂等地追加 Vary: Accept-Encoding。
 // gzAddVary idempotently adds Vary: Accept-Encoding.
-func gzAddVary(h http.Header) {
+func gzAddVary(h stdhttp.Header) {
 	for _, v := range h.Values("Vary") {
 		for _, p := range strings.Split(v, ",") {
 			p = strings.TrimSpace(p)
@@ -221,7 +228,7 @@ func gzTypeOK(types []string, ct string) bool {
 // gzWriter 是延迟决定是否压缩的 ResponseWriter。
 // gzWriter is a ResponseWriter that decides lazily whether to compress.
 type gzWriter struct {
-	orig http.ResponseWriter
+	orig stdhttp.ResponseWriter
 	cfg  *gzConfig
 
 	status    int
@@ -230,26 +237,35 @@ type gzWriter struct {
 	compress  bool
 	buf       []byte
 	gz        *gzip.Writer
+	writeErr  error
 }
 
 var (
-	_ http.ResponseWriter = (*gzWriter)(nil)
-	_ http.Flusher        = (*gzWriter)(nil)
+	_ stdhttp.ResponseWriter = (*gzWriter)(nil)
+	_ stdhttp.Flusher        = (*gzWriter)(nil)
 )
+
+func (w *gzWriter) discardBuffered() bool {
+	if w.decided || !w.hasStatus {
+		return false
+	}
+	w.hasStatus, w.status, w.buf = false, 0, nil
+	return true
+}
 
 // Header 返回底层响应头。
 // Header returns the underlying headers.
-func (w *gzWriter) Header() http.Header { return w.orig.Header() }
+func (w *gzWriter) Header() stdhttp.Header { return w.orig.Header() }
 
 // Unwrap 返回底层写入器。
 // Unwrap returns the underlying writer.
-func (w *gzWriter) Unwrap() http.ResponseWriter { return w.orig }
+func (w *gzWriter) Unwrap() stdhttp.ResponseWriter { return w.orig }
 
 // WriteHeader 记录状态码，实际写出延迟到决定是否压缩之后；1xx 信息响应直接透传。
 // WriteHeader records the status; the real write is deferred until the compression decision.
 // 1xx informational responses pass through.
 func (w *gzWriter) WriteHeader(code int) {
-	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+	if code >= 100 && code < 200 && code != stdhttp.StatusSwitchingProtocols {
 		w.orig.WriteHeader(code)
 		return
 	}
@@ -260,8 +276,8 @@ func (w *gzWriter) WriteHeader(code int) {
 }
 
 func (w *gzWriter) bodyless() bool {
-	return w.status == http.StatusNoContent || w.status == http.StatusNotModified ||
-		w.status < 200 || w.status == http.StatusSwitchingProtocols
+	return w.status == stdhttp.StatusNoContent || w.status == stdhttp.StatusNotModified ||
+		w.status < 200 || w.status == stdhttp.StatusSwitchingProtocols
 }
 
 // prepare 在首次写入/刷新时做能提前确定的决定；返回后若 decided 为 false 则需缓冲。
@@ -269,10 +285,10 @@ func (w *gzWriter) bodyless() bool {
 // caller must buffer.
 func (w *gzWriter) prepare() {
 	if !w.hasStatus {
-		w.status, w.hasStatus = http.StatusOK, true
+		w.status, w.hasStatus = stdhttp.StatusOK, true
 	}
 	h := w.orig.Header()
-	if w.bodyless() || h.Get("Content-Range") != "" || w.status == http.StatusPartialContent {
+	if w.bodyless() || h.Get("Content-Range") != "" || w.status == stdhttp.StatusPartialContent {
 		w.commit(false)
 		return
 	}
@@ -306,7 +322,7 @@ func (w *gzWriter) commit(compress bool) {
 	gzAddVary(h)
 	if w.compress && h.Get("Content-Type") == "" {
 		// 压缩后无法再嗅探，先按原始内容确定类型 / cannot sniff after compression
-		ct := http.DetectContentType(w.buf)
+		ct := stdhttp.DetectContentType(w.buf)
 		if gzTypeOK(w.cfg.types, ct) {
 			h.Set("Content-Type", ct)
 		} else {
@@ -327,7 +343,7 @@ func (w *gzWriter) commit(compress bool) {
 	if len(w.buf) > 0 {
 		b := w.buf
 		w.buf = nil
-		_, _ = w.out(b)
+		_, w.writeErr = w.out(b)
 	}
 }
 
@@ -349,10 +365,18 @@ func (w *gzWriter) Write(p []byte) (int, error) {
 				return len(p), nil
 			}
 			w.commit(true)
+			if w.writeErr != nil {
+				return 0, w.writeErr
+			}
 			return len(p), nil
 		}
 	}
-	return w.out(p)
+	if w.writeErr != nil {
+		return 0, w.writeErr
+	}
+	n, err := w.out(p)
+	w.writeErr = err
+	return n, err
 }
 
 // FlushError 立即把数据发送给客户端；压缩模式下先 Flush gzip.Writer。
@@ -365,24 +389,29 @@ func (w *gzWriter) FlushError() error {
 			w.commit(len(w.buf) > 0 || w.orig.Header().Get("Content-Type") != "")
 		}
 	}
+	if w.writeErr != nil {
+		return w.writeErr
+	}
 	if w.compress {
 		if err := w.gz.Flush(); err != nil {
+			w.writeErr = err
 			return err
 		}
 	}
-	return http.NewResponseController(w.orig).Flush()
+	w.writeErr = stdhttp.NewResponseController(w.orig).Flush()
+	return w.writeErr
 }
 
-// Flush 实现 http.Flusher。
-// Flush implements http.Flusher.
+// Flush 实现 stdhttp.Flusher。
+// Flush implements stdhttp.Flusher.
 func (w *gzWriter) Flush() { _ = w.FlushError() }
 
 // close 结束写入：必要时提交缓冲，关闭 gzip.Writer 并归还池。
 // close finishes writing: commits any buffer, closes the gzip.Writer and returns it to the pool.
-func (w *gzWriter) close() {
+func (w *gzWriter) close() error {
 	if !w.decided {
 		if !w.hasStatus && len(w.buf) == 0 {
-			return // 未写入任何内容 / nothing was written
+			return nil // 未写入任何内容 / nothing was written
 		}
 		w.prepare()
 		if !w.decided {
@@ -390,8 +419,10 @@ func (w *gzWriter) close() {
 		}
 	}
 	if w.gz != nil {
-		_ = w.gz.Close()
-		gzPut(w.cfg.level, w.gz)
+		gz := w.gz
 		w.gz = nil
+		defer gzPut(w.cfg.level, gz)
+		w.writeErr = joinWriteError(w.writeErr, gz.Close())
 	}
+	return w.writeErr
 }

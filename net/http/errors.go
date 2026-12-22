@@ -1,8 +1,8 @@
-package ghttp
+package http
 
 import (
 	"fmt"
-	"net/http"
+	stdhttp "net/http"
 
 	"github.com/sofiworker/keel/net/http/wire"
 )
@@ -47,6 +47,17 @@ func (e HTTPError) Is(target error) bool {
 	return ok && t.Status == e.Status
 }
 
+// As 使 errors.As 向 HTTPError 值提取错误时也能匹配指针，保持错误链的原始顺序。
+// As lets errors.As extract a pointer as an HTTPError value in chain order.
+func (e *HTTPError) As(target any) bool {
+	p, ok := target.(*HTTPError)
+	if !ok || e == nil || p == nil {
+		return false
+	}
+	*p = *e
+	return true
+}
+
 // HTTPStatus 实现 StatusCoder，返回 HTTP 状态码。
 // HTTPStatus implements StatusCoder and returns the HTTP status code.
 func (e HTTPError) HTTPStatus() int {
@@ -68,7 +79,7 @@ var (
 	// ErrBadRequest 表示 400 Bad Request。
 	// ErrBadRequest represents 400 Bad Request.
 	ErrBadRequest = HTTPError{
-		Status:  http.StatusBadRequest,
+		Status:  stdhttp.StatusBadRequest,
 		Message: "bad request",
 	}
 
@@ -78,70 +89,70 @@ var (
 	// body) and maps to 400. Wrap it with fmt.Errorf("%w: ...", ErrInvalidInput); only this
 	// error's Message is sent to the client.
 	ErrInvalidInput = HTTPError{
-		Status:  http.StatusBadRequest,
+		Status:  stdhttp.StatusBadRequest,
 		Message: "invalid input",
 	}
 
 	// ErrUnauthorized 表示 401 Unauthorized。
 	// ErrUnauthorized represents 401 Unauthorized.
 	ErrUnauthorized = HTTPError{
-		Status:  http.StatusUnauthorized,
+		Status:  stdhttp.StatusUnauthorized,
 		Message: "unauthorized",
 	}
 
 	// ErrForbidden 表示 403 Forbidden。
 	// ErrForbidden represents 403 Forbidden.
 	ErrForbidden = HTTPError{
-		Status:  http.StatusForbidden,
+		Status:  stdhttp.StatusForbidden,
 		Message: "forbidden",
 	}
 
 	// ErrNotFound 表示 404 Not Found。
 	// ErrNotFound represents 404 Not Found.
 	ErrNotFound = HTTPError{
-		Status:  http.StatusNotFound,
+		Status:  stdhttp.StatusNotFound,
 		Message: "not found",
 	}
 
 	// ErrMethodNotAllowed 表示 405 Method Not Allowed。
 	// ErrMethodNotAllowed represents 405 Method Not Allowed.
 	ErrMethodNotAllowed = HTTPError{
-		Status:  http.StatusMethodNotAllowed,
+		Status:  stdhttp.StatusMethodNotAllowed,
 		Message: "method not allowed",
 	}
 
 	// ErrRequestTimeout 表示 408 Request Timeout。
 	// ErrRequestTimeout represents 408 Request Timeout.
 	ErrRequestTimeout = HTTPError{
-		Status:  http.StatusRequestTimeout,
+		Status:  stdhttp.StatusRequestTimeout,
 		Message: "request timeout",
 	}
 
 	// ErrRequestEntityTooLarge 表示 413 Request Entity Too Large。
 	// ErrRequestEntityTooLarge represents 413 Request Entity Too Large.
 	ErrRequestEntityTooLarge = HTTPError{
-		Status:  http.StatusRequestEntityTooLarge,
+		Status:  stdhttp.StatusRequestEntityTooLarge,
 		Message: "request entity too large",
 	}
 
 	// ErrUnsupportedMediaType 表示 415 Unsupported Media Type。
 	// ErrUnsupportedMediaType represents 415 Unsupported Media Type.
 	ErrUnsupportedMediaType = HTTPError{
-		Status:  http.StatusUnsupportedMediaType,
+		Status:  stdhttp.StatusUnsupportedMediaType,
 		Message: "unsupported media type",
 	}
 
 	// ErrInternalServerError 表示 500 Internal Server Error。
 	// ErrInternalServerError represents 500 Internal Server Error.
 	ErrInternalServerError = HTTPError{
-		Status:  http.StatusInternalServerError,
+		Status:  stdhttp.StatusInternalServerError,
 		Message: "internal server error",
 	}
 
 	// ErrServiceUnavailable 表示 503 Service Unavailable。
 	// ErrServiceUnavailable represents 503 Service Unavailable.
 	ErrServiceUnavailable = HTTPError{
-		Status:  http.StatusServiceUnavailable,
+		Status:  stdhttp.StatusServiceUnavailable,
 		Message: "service unavailable",
 	}
 )
@@ -150,7 +161,7 @@ var (
 // BadRequest creates a 400 Bad Request error.
 func BadRequest(msg string) HTTPError {
 	return HTTPError{
-		Status:  http.StatusBadRequest,
+		Status:  stdhttp.StatusBadRequest,
 		Message: msg,
 	}
 }
@@ -159,7 +170,7 @@ func BadRequest(msg string) HTTPError {
 // Unauthorized creates a 401 Unauthorized error.
 func Unauthorized(msg string) HTTPError {
 	return HTTPError{
-		Status:  http.StatusUnauthorized,
+		Status:  stdhttp.StatusUnauthorized,
 		Message: msg,
 	}
 }
@@ -168,7 +179,7 @@ func Unauthorized(msg string) HTTPError {
 // Forbidden creates a 403 Forbidden error.
 func Forbidden(msg string) HTTPError {
 	return HTTPError{
-		Status:  http.StatusForbidden,
+		Status:  stdhttp.StatusForbidden,
 		Message: msg,
 	}
 }
@@ -177,7 +188,7 @@ func Forbidden(msg string) HTTPError {
 // NotFound creates a 404 Not Found error.
 func NotFound(msg string) HTTPError {
 	return HTTPError{
-		Status:  http.StatusNotFound,
+		Status:  stdhttp.StatusNotFound,
 		Message: msg,
 	}
 }
@@ -186,7 +197,7 @@ func NotFound(msg string) HTTPError {
 // InternalServerError creates a 500 Internal Server Error error.
 func InternalServerError(msg string) HTTPError {
 	return HTTPError{
-		Status:  http.StatusInternalServerError,
+		Status:  stdhttp.StatusInternalServerError,
 		Message: msg,
 	}
 }

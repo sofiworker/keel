@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
+	stdhttp "net/http"
 	"os"
 	"reflect"
 	"time"
@@ -26,11 +26,11 @@ type Reply[T ResponseConstraint] struct {
 
 	// Headers 是自定义响应头。
 	// Headers are custom response headers.
-	Headers http.Header
+	Headers stdhttp.Header
 
 	// Cookies 是要设置的 cookies。
 	// Cookies are the cookies to be set.
-	Cookies []*http.Cookie
+	Cookies []*stdhttp.Cookie
 }
 
 // FileReply 表示文件响应，支持 Range、Last-Modified、条件请求。
@@ -65,8 +65,8 @@ type FileReply struct {
 	Attachment bool
 }
 
-// ServeFile 使用 http.ServeContent 提供文件响应。
-// ServeFile provides file response using http.ServeContent.
+// ServeFile 使用 stdhttp.ServeContent 提供文件响应。
+// ServeFile provides file response using stdhttp.ServeContent.
 //
 // 支持 Range 请求、条件请求（If-Modified-Since、If-None-Match）。
 // Supports Range requests and conditional requests (If-Modified-Since, If-None-Match).
@@ -121,9 +121,9 @@ func (f *FileReply) ServeFile(resp *Response, req *Request) error {
 		resp.Header().Set("Content-Disposition", disposition+`; filename="`+f.Name+`"`)
 	}
 
-	// 使用 http.ServeContent 处理 Range 和条件请求
-	// Use http.ServeContent to handle Range and conditional requests
-	http.ServeContent(resp, req.Raw, f.Name, modTime, content)
+	// 使用 stdhttp.ServeContent 处理 Range 和条件请求
+	// Use stdhttp.ServeContent to handle Range and conditional requests
+	stdhttp.ServeContent(resp, req.Raw, f.Name, modTime, content)
 	return nil
 }
 
@@ -146,7 +146,7 @@ func (s *StreamReply) Stream(resp *Response) error {
 		s.ContentType = "text/plain; charset=utf-8"
 	}
 	resp.Header().Set("Content-Type", s.ContentType)
-	resp.WriteHeader(http.StatusOK)
+	resp.WriteHeader(stdhttp.StatusOK)
 
 	if s.Writer != nil {
 		return s.Writer(resp)
@@ -174,9 +174,9 @@ type RedirectReply struct {
 func (r *RedirectReply) Redirect(resp *Response, req *Request) {
 	status := r.Status
 	if status == 0 {
-		status = http.StatusFound // 302
+		status = stdhttp.StatusFound // 302
 	}
-	http.Redirect(resp, req.Raw, r.URL, status)
+	stdhttp.Redirect(resp, req.Raw, r.URL, status)
 }
 
 // NoContentReply 表示 204 No Content 响应（无响应体）。
@@ -186,7 +186,7 @@ type NoContentReply struct{}
 // WriteNoContent 写入 204 响应。
 // WriteNoContent writes a 204 response.
 func (n *NoContentReply) WriteNoContent(resp *Response) {
-	resp.WriteHeader(http.StatusNoContent)
+	resp.WriteHeader(stdhttp.StatusNoContent)
 }
 
 // responder 是能自行写出响应的返回值类型。typed handler 返回实现了它的值（或其指针）时，
@@ -214,10 +214,10 @@ var (
 func (r Reply[T]) respond(_ context.Context, _ *Request, resp *Response) error {
 	status := r.Status
 	if status == 0 {
-		status = http.StatusOK
+		status = stdhttp.StatusOK
 	}
 	if status < 100 || status > 999 {
-		return fmt.Errorf("ghttp: invalid Reply status %d", status)
+		return fmt.Errorf("http: invalid Reply status %d", status)
 	}
 	h := resp.Header()
 	for k, vs := range r.Headers {
@@ -227,7 +227,7 @@ func (r Reply[T]) respond(_ context.Context, _ *Request, resp *Response) error {
 	}
 	for _, c := range r.Cookies {
 		if c != nil {
-			http.SetCookie(resp, c)
+			stdhttp.SetCookie(resp, c)
 		}
 	}
 	return writeJSON(resp, status, r.Body)
@@ -249,7 +249,7 @@ func (s StreamReply) respond(_ context.Context, _ *Request, resp *Response) erro
 // respond implements responder.
 func (r RedirectReply) respond(_ context.Context, req *Request, resp *Response) error {
 	if r.URL == "" {
-		return fmt.Errorf("ghttp: RedirectReply requires a URL")
+		return fmt.Errorf("http: RedirectReply requires a URL")
 	}
 	r.Redirect(resp, req)
 	return nil

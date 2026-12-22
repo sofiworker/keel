@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
-	"net/http"
+	stdhttp "net/http"
 	"net/url"
 	"reflect"
 	"strconv"
@@ -43,7 +43,7 @@ var (
 
 	// ErrFormUnsupportedType 表示目标类型或其字段类型不受 FormInput 支持。
 	// ErrFormUnsupportedType means the target type or one of its field types is unsupported.
-	ErrFormUnsupportedType = errors.New("ghttp: unsupported form target type")
+	ErrFormUnsupportedType = errors.New("http: unsupported form target type")
 )
 
 // formConfig 保存 FormInput 的配置。
@@ -92,7 +92,7 @@ var formMediaTypes = []string{wire.ContentTypeForm, wire.ContentTypeMultipart}
 // 严格模式下未知字段为 400。
 //
 // multipart 临时文件的生命周期：超过内存上限的文件部分会落盘，由 FileHeader.Open 读取。这些临时文件由
-// net/http 服务器在请求处理结束后自动清理（等价于 MultipartForm.RemoveAll），因此 handler 不得在返回后
+// 服务器在请求处理结束后自动清理（等价于 MultipartForm.RemoveAll），因此 handler 不得在返回后
 // 继续持有 FileHeader；需要保留内容请在 handler 内复制或保存。
 //
 // FormInput returns a form input decoding application/x-www-form-urlencoded or
@@ -110,7 +110,7 @@ var formMediaTypes = []string{wire.ContentTypeForm, wire.ContentTypeMultipart}
 // naming the field; an oversized body is 413; unknown fields in strict mode are 400.
 //
 // Multipart temp-file lifecycle: file parts beyond the memory budget are spilled to disk and
-// read through FileHeader.Open. The net/http server removes them after the request finishes
+// read through FileHeader.Open. The server removes them after the request finishes
 // (equivalent to MultipartForm.RemoveAll), so a handler must not retain a FileHeader after it
 // returns; copy or persist the content inside the handler.
 func FormInput[T BodyConstraint](opts ...FormOption) Input[T] {
@@ -121,7 +121,7 @@ func FormInput[T BodyConstraint](opts ...FormOption) Input[T] {
 		}
 	}
 	typ := reflect.TypeOf((*T)(nil)).Elem()
-	return InputFunc[T](func(_ context.Context, req *Request) (T, error) {
+	return withInputMedia(func(_ context.Context, req *Request) (T, error) {
 		var v T
 		ct := req.Raw.Header.Get("Content-Type")
 		if !wire.ContentTypeIn(ct, formMediaTypes) {
@@ -131,7 +131,7 @@ func FormInput[T BodyConstraint](opts ...FormOption) Input[T] {
 		if plan.err != nil {
 			return v, plan.err
 		}
-		values, files, err := formRead(req.Raw, ct, cfg.maxMemory)
+		values, files, err := formRead(req, ct, cfg.maxMemory)
 		if err != nil {
 			return v, err
 		}
@@ -144,14 +144,20 @@ func FormInput[T BodyConstraint](opts ...FormOption) Input[T] {
 			return v, err
 		}
 		return v, nil
-	})
+	}, formMediaTypes...)
 }
 
 // formRead 读取并解析请求体，返回文本值与文件。不触碰 URL 查询参数。
 // formRead reads and parses the body, returning text values and files. URL query is ignored.
-func formRead(r *http.Request, ct string, maxMemory int64) (url.Values, map[string][]*multipart.FileHeader, error) {
+func formRead(req *Request, ct string, maxMemory int64) (url.Values, map[string][]*multipart.FileHeader, error) {
+	r := req.Raw
 	if wire.MediaType(ct) == wire.ContentTypeMultipart {
-		if err := r.ParseMultipartForm(maxMemory); err != nil {
+		existing := r.MultipartForm
+		err := r.ParseMultipartForm(maxMemory)
+		if existing == nil && r.MultipartForm != nil {
+			req.multipartForm = r.MultipartForm
+		}
+		if err != nil {
 			return nil, nil, bodyDecodeError(err)
 		}
 		if r.MultipartForm == nil {
@@ -159,7 +165,7 @@ func formRead(r *http.Request, ct string, maxMemory int64) (url.Values, map[stri
 		}
 		return url.Values(r.MultipartForm.Value), r.MultipartForm.File, nil
 	}
-	if r.Body == nil || r.Body == http.NoBody {
+	if r.Body == nil || r.Body == stdhttp.NoBody {
 		return url.Values{}, nil, nil
 	}
 	data, err := io.ReadAll(r.Body)
@@ -168,7 +174,7 @@ func formRead(r *http.Request, ct string, maxMemory int64) (url.Values, map[stri
 	}
 	values, err := url.ParseQuery(string(data))
 	if err != nil {
-		return nil, nil, HTTPError{Status: http.StatusBadRequest, Message: "invalid request body", Cause: err}
+		return nil, nil, HTTPError{Status: stdhttp.StatusBadRequest, Message: "invalid request body", Cause: err}
 	}
 	return values, nil, nil
 }

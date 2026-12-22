@@ -82,7 +82,7 @@ func TestMigratorUsesContextForCollectorQueries(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	dir := t.TempDir()
-	sqlContent := "-- +gsql Up\nCREATE TABLE users (id INT);"
+	sqlContent := "-- +db Up\nCREATE TABLE users (id INT);"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "001_create_users.sql"), []byte(sqlContent), 0o644))
 
 	mock.ExpectBegin()
@@ -113,6 +113,29 @@ func TestDefaultStructParserSetsMigrationID(t *testing.T) {
 	require.NotNil(t, mig)
 	require.Equal(t, "structs_my_user", mig.ID)
 	require.Contains(t, mig.Name, "my_user")
+}
+
+func TestDefaultStructParserUsesDBTagOptions(t *testing.T) {
+	parser := NewDefaultStructParser()
+	type MyUser struct {
+		ID   int    `db:"id,pk,auto_increment"`
+		Name string `db:"name,size:64,not_null,index"`
+	}
+
+	mig, err := parser.Parse(newDialect("mysql"), MyUser{})
+	require.NoError(t, err)
+	require.NotNil(t, mig)
+
+	db, mock := newMockDB(t)
+	mock.ExpectBegin()
+	mock.ExpectExec(`CREATE TABLE my_user \(id INT AUTO_INCREMENT, name VARCHAR\(64\) NOT NULL, PRIMARY KEY \(id\)\);`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`CREATE INDEX idx_my_user_name ON my_user \(name\);`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	require.NoError(t, db.Tx(func(tx *Tx) error { return mig.Up(tx) }))
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 type recordingLogger struct {

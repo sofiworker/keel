@@ -4,7 +4,7 @@
 
 [源码](../../retry/) · `github.com/sofiworker/keel/retry`
 
-`gretry` 为 Go 应用提供完整且灵活的重试机制：多种重试策略、可配置退避算法、抖动选项与回调钩子。
+`retry` 为 Go 应用提供完整且灵活的重试机制：多种重试策略、可配置退避算法、抖动选项与回调钩子。
 
 ## 特性
 
@@ -28,7 +28,7 @@ go get github.com/sofiworker/keel/retry
 ### 基础用法
 
 ```go
-result := gretry.DoWithDefault(context.Background(), func() error {
+result := retry.DoWithDefault(context.Background(), func() error {
 	// 你的操作
 	return nil // 或返回 error 触发重试
 })
@@ -43,19 +43,19 @@ if result.Success {
 ### 自定义配置
 
 ```go
-options := gretry.NewErrorHandlingOptions(
-	gretry.WithMaxRetries(5),
-	gretry.WithRetryDelay(1*time.Second),
-	gretry.WithMaxRetryDelay(30*time.Second),
-	gretry.WithRetryStrategy(gretry.RetryStrategyExponential),
-	gretry.WithBackoffMultiplier(2.0),
-	gretry.WithJitter(gretry.JitterEqual, 0.1),
-	gretry.WithShouldRetry(func(err error) bool {
+options := retry.NewErrorHandlingOptions(
+	retry.WithMaxRetries(5),
+	retry.WithRetryDelay(1*time.Second),
+	retry.WithMaxRetryDelay(30*time.Second),
+	retry.WithRetryStrategy(retry.RetryStrategyExponential),
+	retry.WithBackoffMultiplier(2.0),
+	retry.WithJitter(retry.JitterEqual, 0.1),
+	retry.WithShouldRetry(func(err error) bool {
 		return err != nil && strings.Contains(err.Error(), "temporary")
 	}),
 )
 
-result := gretry.Do(context.Background(), func() error { return nil }, options)
+result := retry.Do(context.Background(), func() error { return nil }, options)
 ```
 
 ### context 取消
@@ -64,10 +64,10 @@ result := gretry.Do(context.Background(), func() error { return nil }, options)
 ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 defer cancel()
 
-result := gretry.Do(ctx, func() error {
+result := retry.Do(ctx, func() error {
 	time.Sleep(2 * time.Second)
 	return nil
-}, gretry.DefaultErrorHandlingOptions)
+}, retry.DefaultErrorHandlingOptions)
 ```
 
 ## 配置项
@@ -83,4 +83,4 @@ result := gretry.Do(ctx, func() error {
 | `JitterFactor` | 抖动因子 | 0.0 |
 | `Timeout` | 整体超时 | 0（不启用） |
 
-更多用法见 `gretry` 包测试（`retry_test.go`）。
+更多用法见 `retry` 包测试（`retry_test.go`）。

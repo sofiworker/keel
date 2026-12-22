@@ -7,9 +7,9 @@ import (
 )
 
 var (
-	ErrNoAvailableInstances = errors.New("gsd: no available instances")
-	ErrNilDiscovery         = errors.New("gsd: discovery is nil")
-	ErrNilStrategy          = errors.New("gsd: strategy is nil")
+	ErrNoAvailableInstances = errors.New("sd: no available instances")
+	ErrNilDiscovery         = errors.New("sd: discovery is nil")
+	ErrNilStrategy          = errors.New("sd: strategy is nil")
 )
 
 type Instance interface {

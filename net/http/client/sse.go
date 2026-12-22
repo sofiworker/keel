@@ -61,7 +61,7 @@ type SSEStream struct {
 // caller's policy (optionally resuming with LastEventID as the Last-Event-ID header).
 func (c *Client) SSE(ctx context.Context, rawURL string, opts ...RequestOption) (*SSEStream, error) {
 	if c == nil {
-		return nil, fmt.Errorf("ghttp/client: nil client")
+		return nil, fmt.Errorf("http/client: nil client")
 	}
 	r := c.R().SetMethod(http.MethodGet).SetURL(rawURL)
 	if ctx != nil {
@@ -139,8 +139,8 @@ type SSEReconnectPolicy struct {
 	// MaxRetries 是最大重连次数；0 表示不重连。
 	// MaxRetries is the maximum number of reconnects; 0 means none.
 	MaxRetries int
-	// Delay / MaxDelay / Strategy / Jitter 透传给 gretry 的退避计算。
-	// Delay / MaxDelay / Strategy / Jitter are passed through to gretry's backoff.
+	// Delay / MaxDelay / Strategy / Jitter 透传给 retry 的退避计算。
+	// Delay / MaxDelay / Strategy / Jitter are passed through to retry's backoff.
 	Delay    time.Duration
 	MaxDelay time.Duration
 	// ResumeFromLastEventID 为真时，重连请求带上 Last-Event-ID 头续传。
@@ -162,7 +162,7 @@ type SSEReconnectPolicy struct {
 // server never replays events.
 func (c *Client) ConsumeSSE(ctx context.Context, rawURL string, handler SSEHandler, policy SSEReconnectPolicy, opts ...RequestOption) error {
 	if handler == nil {
-		return fmt.Errorf("ghttp/client: nil SSE handler")
+		return fmt.Errorf("http/client: nil SSE handler")
 	}
 	lastID := ""
 	var lastErr error
@@ -228,16 +228,16 @@ func consumeStream(stream *SSEStream, handler SSEHandler, lastID *string) (bool,
 	}
 }
 
-// sleepBackoff 用 gretry 的同一套退避计算等待下一次重连，ctx 取消时立即返回。
-// sleepBackoff waits for the next reconnect using gretry's backoff computation, returning
+// sleepBackoff 用 retry 的同一套退避计算等待下一次重连，ctx 取消时立即返回。
+// sleepBackoff waits for the next reconnect using retry's backoff computation, returning
 // immediately when ctx is cancelled.
 func sleepBackoff(ctx context.Context, attempt int, policy SSEReconnectPolicy) error {
-	opts := gretry.DefaultErrorHandlingOptions
+	opts := retry.DefaultErrorHandlingOptions
 	if policy.Delay > 0 {
 		opts.RetryDelay = policy.Delay
 	}
 	if policy.MaxDelay > 0 {
 		opts.MaxRetryDelay = policy.MaxDelay
 	}
-	return gretry.Wait(ctx, gretry.NextDelay(attempt, opts))
+	return retry.Wait(ctx, retry.NextDelay(attempt, opts))
 }

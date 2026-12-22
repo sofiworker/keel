@@ -5,19 +5,19 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/sofiworker/keel/net/http"
-	ghttpotel "github.com/sofiworker/keel/net/http/adapters/gotel"
+	keelhttp "github.com/sofiworker/keel/net/http"
+	httpotel "github.com/sofiworker/keel/net/http/adapters/otel"
 )
 
 func TestHTTPMetrics(t *testing.T) {
 	meter, registry := newTestMeter(t)
-	middleware, err := ghttpotel.Metrics(meter)
+	middleware, err := httpotel.Metrics(meter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := ghttp.NewServer()
+	server := keelhttp.NewServer()
 	server.Use(middleware)
-	if err := server.Register(ghttp.Get("/users/:id", func(context.Context, ghttp.RequestOf[ghttp.NoDataType]) (string, error) {
+	if err := server.Register(keelhttp.Get("/users/:id", func(context.Context, keelhttp.RequestOf[keelhttp.NoDataType]) (string, error) {
 		return "ok", nil
 	})); err != nil {
 		t.Fatal(err)

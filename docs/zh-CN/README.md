@@ -23,7 +23,7 @@
 | [`compress`](compress.md) | Gzip、zlib、flate 与归档 |
 | [`config`](configuration.md) | 文件、环境变量与远程配置 |
 | [`crypt`](crypt.md) | 加解密与签名 |
-| [`gerr`](errors.md) | 错误树、类别与错误码 |
+| [`err`](errors.md) | 错误树、类别与错误码 |
 | [`log`](logging.md) | 结构化日志与轮转 |
 | [`net`](networking.md) | Reactor、抓包、报文与转发 |
 | [`net/http`](http.md) | 路由、绑定、中间件与 OpenAPI |

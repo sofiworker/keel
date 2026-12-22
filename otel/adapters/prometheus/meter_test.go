@@ -9,7 +9,7 @@ import (
 
 	prom "github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 )
 
 func newTestMeter(t *testing.T) (*Meter, *prom.Registry) {
@@ -38,25 +38,25 @@ func gather(t *testing.T, registry *prom.Registry) map[string]*dto.MetricFamily 
 func TestMeterRecords(t *testing.T) {
 	ctx := context.Background()
 	m, registry := newTestMeter(t)
-	opts := []gotel.InstrumentOption{gotel.WithAttributeKeys("http.method", "http.route")}
+	opts := []keelotel.InstrumentOption{keelotel.WithAttributeKeys("http.method", "http.route")}
 	counter, err := m.Counter("http.requests", opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	counter.Increment(ctx, gotel.KV("http.method", "GET"), gotel.KV("undeclared", "ignored"))
-	counter.Add(ctx, 2, gotel.KV("http.method", "POST"), gotel.KV("http.method", "GET"))
+	counter.Increment(ctx, keelotel.KV("http.method", "GET"), keelotel.KV("undeclared", "ignored"))
+	counter.Add(ctx, 2, keelotel.KV("http.method", "POST"), keelotel.KV("http.method", "GET"))
 	active, err := m.UpDownCounter("http.active", opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	active.Add(ctx, 2)
 	active.Add(ctx, -1)
-	histogram, err := m.Histogram("http.duration", gotel.WithUnit("s"), gotel.WithDescription("duration"), gotel.WithHistogramBoundaries(0.1, 1))
+	histogram, err := m.Histogram("http.duration", keelotel.WithUnit("s"), keelotel.WithDescription("duration"), keelotel.WithHistogramBoundaries(0.1, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	histogram.Record(ctx, 0.5)
-	gauge, err := m.Gauge("http.body", gotel.WithUnit("By"))
+	gauge, err := m.Gauge("http.body", keelotel.WithUnit("By"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestMeterRegistration(t *testing.T) {
 	if got := gather(t, registry)["requests_total"].GetMetric()[0].GetCounter().GetValue(); got != 2 {
 		t.Fatalf("reused counter = %v", got)
 	}
-	if _, err := m.Counter("requests", gotel.WithDescription("changed")); !errors.Is(err, ErrInstrumentConflict) {
+	if _, err := m.Counter("requests", keelotel.WithDescription("changed")); !errors.Is(err, ErrInstrumentConflict) {
 		t.Fatalf("description conflict = %v", err)
 	}
 	if _, err := m.Gauge("requests_total"); !errors.Is(err, ErrInstrumentConflict) {
@@ -141,12 +141,12 @@ func TestMeterInvalidConfig(t *testing.T) {
 		func(name string) error { _, err := m.Gauge(name); return err },
 	}
 	for _, create := range creators {
-		if err := create(""); !errors.Is(err, gotel.ErrInvalidInstrument) {
+		if err := create(""); !errors.Is(err, keelotel.ErrInvalidInstrument) {
 			t.Fatalf("config error = %v", err)
 		}
 	}
 	for _, keys := range [][]string{{"http.route", "http_route"}, {"__reserved"}, {"le"}} {
-		if _, err := m.Histogram("invalid", gotel.WithAttributeKeys(keys...)); !errors.Is(err, gotel.ErrInvalidInstrument) {
+		if _, err := m.Histogram("invalid", keelotel.WithAttributeKeys(keys...)); !errors.Is(err, keelotel.ErrInvalidInstrument) {
 			t.Fatalf("labels %v error = %v", keys, err)
 		}
 	}
@@ -168,7 +168,7 @@ func TestNames(t *testing.T) {
 		{"body_bytes", "By", gaugeKind, "body_bytes"},
 		{"active", "{request}", upDownKind, "active"},
 	} {
-		if got := metricName(gotel.InstrumentConfig{Name: tt.name, Unit: tt.unit}, tt.kind); got != tt.want {
+		if got := metricName(keelotel.InstrumentConfig{Name: tt.name, Unit: tt.unit}, tt.kind); got != tt.want {
 			t.Fatalf("metricName = %q, want %q", got, tt.want)
 		}
 	}

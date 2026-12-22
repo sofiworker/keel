@@ -15,7 +15,7 @@ import (
 
 // ErrRemoteProviderUnavailable is returned when remote config is requested but
 // no Viper remote provider has been explicitly registered by the application.
-var ErrRemoteProviderUnavailable = errors.New("gconfig: remote provider unavailable")
+var ErrRemoteProviderUnavailable = errors.New("config: remote provider unavailable")
 
 // Config 是一个配置加载器，封装了 viper 的功能。
 type Config struct {
@@ -25,7 +25,7 @@ type Config struct {
 	mu     sync.RWMutex
 }
 
-// Logger 定义了一个简单的日志接口，以便 gconfig 可以集成应用程序的日志系统。
+// Logger 定义了一个简单的日志接口，以便 config 可以集成应用程序的日志系统。
 type Logger interface {
 	Printf(format string, v ...interface{})
 }

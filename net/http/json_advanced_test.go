@@ -1,4 +1,4 @@
-package ghttp
+package http
 
 import (
 	"bytes"
@@ -17,9 +17,9 @@ func TestDecodeJSON_Generic(t *testing.T) {
 	body := `{"name":"Alice","email":"alice@example.com"}`
 	req := httptest.NewRequest("POST", "/users", bytes.NewReader([]byte(body)))
 	req.Header.Set("Content-Type", "application/json")
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	user, err := DecodeJSON[User](ghttpReq)
+	user, err := DecodeJSON[User](httpReq)
 	if err != nil {
 		t.Fatalf("DecodeJSON() error = %v", err)
 	}
@@ -43,9 +43,9 @@ func TestDecodeJSON_Pointer(t *testing.T) {
 	body := `{"name":"Bob","email":"bob@example.com"}`
 	req := httptest.NewRequest("POST", "/users", bytes.NewReader([]byte(body)))
 	req.Header.Set("Content-Type", "application/json")
-	ghttpReq := &Request{Raw: req}
+	httpReq := &Request{Raw: req}
 
-	user, err := DecodeJSON[*User](ghttpReq)
+	user, err := DecodeJSON[*User](httpReq)
 	if err != nil {
 		t.Fatalf("DecodeJSON() error = %v", err)
 	}

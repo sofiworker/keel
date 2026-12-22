@@ -4,9 +4,9 @@
 
 [源码](../../cache/) · `github.com/sofiworker/keel/cache`
 
-`gcache` 只做三件事：**定义缓存契约（小接口）**、**提供基于这些契约的函数**、**自带唯一一个进程内内存实现**。
+`cache` 只做三件事：**定义缓存契约（小接口）**、**提供基于这些契约的函数**、**自带唯一一个进程内内存实现**。
 
-它**不 import 任何客户端库，也不认识具体后端**。Redis、Valkey、Memcached 或任何自研存储，都由你实现下面的接口后传入；本包不关心传入的是什么。因此依赖方向永远是「你的代码 → gcache」，只用内存缓存的程序不会链入 TLS/X.509/DNS 栈。
+它**不 import 任何客户端库，也不认识具体后端**。Redis、Valkey、Memcached 或任何自研存储，都由你实现下面的接口后传入；本包不关心传入的是什么。因此依赖方向永远是「你的代码 → cache」，只用内存缓存的程序不会链入 TLS/X.509/DNS 栈。
 
 ## 为什么这样设计
 
@@ -14,7 +14,7 @@
 
 膨胀主因不是这两个客户端自身的符号（合计约 14 KB），而是它们拖入的传递闭包：`crypto/tls`、`crypto/x509`、`crypto/ecdsa`、`crypto/rsa`、`encoding/pem`、`net`、`net/url`。换句话说，只想要一个内存 map 的用户被迫链入完整的 TLS 与 DNS 栈。
 
-由用户决定引入哪些依赖，比由缓存库替用户决定更合理。`scripts/check-deps.sh` 会在 CI 中断言 `gcache` 的第三方依赖数恒为 **0**。
+由用户决定引入哪些依赖，比由缓存库替用户决定更合理。`scripts/check-deps.sh` 会在 CI 中断言 `cache` 的第三方依赖数恒为 **0**。
 
 ## 特性
 
@@ -118,7 +118,7 @@ import (
 )
 
 func main() {
-	cache, err := gcache.NewMemoryCache(gcache.WithCleanupInterval(time.Minute))
+	cache, err := cache.NewMemoryCache(cache.WithCleanupInterval(time.Minute))
 	if err != nil {
 		fmt.Println("Error creating MemoryCache:", err)
 		return
@@ -146,7 +146,7 @@ func main() {
 	}
 	time.Sleep(150 * time.Millisecond)
 
-	if _, err := cache.Get(ctx, "expiring_key"); errors.Is(err, gcache.ErrCacheMiss) {
+	if _, err := cache.Get(ctx, "expiring_key"); errors.Is(err, cache.ErrCacheMiss) {
 		fmt.Println("expiring_key: cache miss as expected")
 	}
 }
@@ -158,7 +158,7 @@ func main() {
 
 ### 形式一：实现接口（主路径）
 
-必需方法只有三个，包装任何后端都是几十行的事。**下面是你的代码，不是本包的一部分** —— `gcache` 不依赖 redis，也不提供这个类型：
+必需方法只有三个，包装任何后端都是几十行的事。**下面是你的代码，不是本包的一部分** —— `cache` 不依赖 redis，也不提供这个类型：
 
 ```go
 package mycache
@@ -179,7 +179,7 @@ func NewRedisStore(c *redis.Client) *RedisStore { return &RedisStore{c: c} }
 func (s *RedisStore) Get(ctx context.Context, key string) ([]byte, error) {
 	b, err := s.c.Get(ctx, key).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return nil, gcache.ErrCacheMiss // 错误翻译由注入方负责，只有这一层知道后端的错误约定
+		return nil, cache.ErrCacheMiss // 错误翻译由注入方负责，只有这一层知道后端的错误约定
 	}
 	return b, err
 }
@@ -193,7 +193,7 @@ func (s *RedisStore) Delete(ctx context.Context, key string) error {
 }
 ```
 
-要提供额外能力，就多实现一个接口，不需要改动 `gcache`：
+要提供额外能力，就多实现一个接口，不需要改动 `cache`：
 
 ```go
 func (s *RedisStore) Add(ctx context.Context, key string, delta int64) (int64, error) {
@@ -208,7 +208,7 @@ func (s *RedisStore) Add(ctx context.Context, key string, delta int64) (int64, e
 一次性包装或测试替身可以直接用 `Funcs`，不必为三个方法专门定义类型：
 
 ```go
-store := gcache.Funcs{
+store := cache.Funcs{
 	GetFunc:    func(ctx context.Context, key string) ([]byte, error) { /* ... */ },
 	SetFunc:    func(ctx context.Context, key string, v []byte, ttl time.Duration) error { /* ... */ },
 	DeleteFunc: func(ctx context.Context, key string) error { /* ... */ },
@@ -226,7 +226,7 @@ store := gcache.Funcs{
 未命中时加载并写回，取代旧版分散在三个实现里的 `GetOrSet`：
 
 ```go
-v, err := gcache.GetOrLoad(ctx, store, "user:42", time.Minute,
+v, err := cache.GetOrLoad(ctx, store, "user:42", time.Minute,
 	func(ctx context.Context) ([]byte, error) {
 		return fetchFromDB(ctx, 42)
 	})
@@ -237,7 +237,7 @@ v, err := gcache.GetOrLoad(ctx, store, "user:42", time.Minute,
 ### Exists：优雅降级
 
 ```go
-ok, err := gcache.Exists(ctx, store, "user:42")
+ok, err := cache.Exists(ctx, store, "user:42")
 ```
 
 后端实现了 `Exister` 就用原生判断，否则回退到 `Get`。这样「没有 EXISTS」的后端不必为了满足接口而写桩。
@@ -245,14 +245,14 @@ ok, err := gcache.Exists(ctx, store, "user:42")
 ### 计数器与类型化读写
 
 ```go
-n, err := gcache.Incr(ctx, counter, "views", 1)
-n, err = gcache.Decr(ctx, counter, "quota", 5)
+n, err := cache.Incr(ctx, counter, "views", 1)
+n, err = cache.Decr(ctx, counter, "quota", 5)
 
 type User struct {
 	Name string `json:"name"`
 }
-err = gcache.SetJSON(ctx, store, "user:42", User{Name: "gk"}, time.Minute)
-u, err := gcache.GetJSON[User](ctx, store, "user:42")
+err = cache.SetJSON(ctx, store, "user:42", User{Name: "gk"}, time.Minute)
+u, err := cache.GetJSON[User](ctx, store, "user:42")
 ```
 
 ## 能力探测
@@ -262,14 +262,14 @@ u, err := gcache.GetJSON[User](ctx, store, "user:42")
 ```go
 // 编译期约束：调用点只声明自己真正需要的能力
 func warm(ctx context.Context, c interface {
-	gcache.KV
-	gcache.Counter
+	cache.KV
+	cache.Counter
 }) error {
 	// ...
 }
 
 // 装配期一次性探测可选能力
-if r, ok := store.(gcache.TTLReader); ok {
+if r, ok := store.(cache.TTLReader); ok {
 	ttl, err := r.TTL(ctx, "user:42")
 	// ...
 }
@@ -277,7 +277,7 @@ if r, ok := store.(gcache.TTLReader); ok {
 
 ## 契约一致性测试
 
-`gcache/cachetest` 提供按能力拆分的一致性套件，实现支持哪些就跑哪些。它只依赖标准库 `testing`：
+`cache/cachetest` 提供按能力拆分的一致性套件，实现支持哪些就跑哪些。它只依赖标准库 `testing`：
 
 ```go
 package mycache_test
@@ -308,7 +308,7 @@ func TestRedisStoreConformance(t *testing.T) {
 ### LRUCache
 
 ```go
-lru := gcache.NewLRUCache[string, any](2)
+lru := cache.NewLRUCache[string, any](2)
 lru.Set("key1", "value1")
 lru.Set("key2", 123)
 
@@ -319,7 +319,7 @@ lru.Set("key3", true)      // 容量已满，key2 被淘汰
 ### LFUCache
 
 ```go
-lfu := gcache.NewLFUCache[string, string](2)
+lfu := cache.NewLFUCache[string, string](2)
 lfu.Set("key1", "value1")
 lfu.Set("key2", "value2")
 
@@ -330,7 +330,7 @@ lfu.Set("key3", "value3") // 容量已满，频率最低的 key2 被淘汰
 ### TimedCache
 
 ```go
-cache := gcache.NewTimedCache[string, string](100 * time.Millisecond) // 每 100ms 清理一次
+cache := cache.NewTimedCache[string, string](100 * time.Millisecond) // 每 100ms 清理一次
 defer cache.Close()
 
 cache.Set("short_lived", "gone soon", 50*time.Millisecond)
@@ -350,7 +350,7 @@ val, ok := cache.Get("short_lived")
 | 删除全部 `*WithContext` 孪生方法 | 统一改用 ctx 优先的单一方法集，例如 `Set(ctx, key, value, ttl)` |
 | `Increment` / `Decrement` → `Add` | `Add(ctx, key, n)` / `Add(ctx, key, -n)`，或用 `Incr` / `Decr` 函数 |
 | 删除 `Hash*` / `List*` / `Set*` 接口与方法 | 需要 Redis 数据结构时直接用 Redis 客户端 |
-| `GetOrSet` 方法 → `GetOrLoad` 函数 | `gcache.GetOrLoad(ctx, cache, key, ttl, load)` |
+| `GetOrSet` 方法 → `GetOrLoad` 函数 | `cache.GetOrLoad(ctx, cache, key, ttl, load)` |
 | 删除 `Cache` / `CacheWithContext` / `BasicCache` 等大接口 | 在调用点按需组合小接口 |
 | 删除 `Serializer` / `JSONSerializer` | 改用 `GetJSON[T]` / `SetJSON[T]`；需要其他编码时自行序列化后调 `Set` |
 | 删除 `ErrNotSupported` | 能力改为类型断言判定；`Funcs` 字段缺失时返回 `ErrNotImplemented` |

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sofiworker/keel/otel"
+	keelotel "github.com/sofiworker/keel/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -35,11 +35,11 @@ func TestTracerPropagationAndSpan(t *testing.T) {
 		t.Fatalf("parent = %#v", parent)
 	}
 	start := time.Unix(10, 0)
-	ctx, span := tracer.Start(ctx, "request", gotel.WithSpanKind(gotel.SpanKindServer), gotel.WithSpanStartTime(start), gotel.WithSpanAttributes(gotel.KV("initial", true)))
-	span.SetAttributes(gotel.KV("route", "/users"))
-	span.SetStatus(gotel.StatusCodeError, "failed")
-	span.RecordError(errors.New("failure"), gotel.KV("retry", 1))
-	span.AddEvent("event", gotel.KV("event.attr", "value"))
+	ctx, span := tracer.Start(ctx, "request", keelotel.WithSpanKind(keelotel.SpanKindServer), keelotel.WithSpanStartTime(start), keelotel.WithSpanAttributes(keelotel.KV("initial", true)))
+	span.SetAttributes(keelotel.KV("route", "/users"))
+	span.SetStatus(keelotel.StatusCodeError, "failed")
+	span.RecordError(errors.New("failure"), keelotel.KV("retry", 1))
+	span.AddEvent("event", keelotel.KV("event.attr", "value"))
 	outgoing := propagation.MapCarrier{}
 	if err := tracer.Inject(ctx, outgoing, span.Context()); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestTracerPropagationAndSpan(t *testing.T) {
 	if serialized := span.Context().Serialize(); serialized["traceparent"] != outgoing["traceparent"] || serialized["tracestate"] != "vendor=value" {
 		t.Fatalf("serialized = %v", serialized)
 	}
-	span.End(gotel.WithSpanEndTime(start.Add(time.Second)))
+	span.End(keelotel.WithSpanEndTime(start.Add(time.Second)))
 	ended := recorder.Ended()
 	if len(ended) != 1 {
 		t.Fatalf("ended = %d", len(ended))
@@ -116,7 +116,7 @@ func TestTracerConfigAndForeignContext(t *testing.T) {
 			t.Fatalf("sampling = %v", carrier)
 		}
 	}
-	for _, sc := range []gotel.SpanContext{foreignContext{}, foreignContext{traceID: "0123456789abcdef0123456789abcdef"}, spanContext{}} {
+	for _, sc := range []keelotel.SpanContext{foreignContext{}, foreignContext{traceID: "0123456789abcdef0123456789abcdef"}, spanContext{}} {
 		if err := tracer.Inject(ctx, propagation.MapCarrier{}, sc); !errors.Is(err, ErrInvalidSpanContext) {
 			t.Fatalf("invalid context = %v", err)
 		}
@@ -144,18 +144,18 @@ func TestSpanKindsAndStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		kind       gotel.SpanKind
-		status     gotel.StatusCode
+		kind       keelotel.SpanKind
+		status     keelotel.StatusCode
 		wantKind   trace.SpanKind
 		wantStatus codes.Code
 	}{
-		{gotel.SpanKindInternal, gotel.StatusCodeUnset, trace.SpanKindInternal, codes.Unset},
-		{gotel.SpanKindClient, gotel.StatusCodeOk, trace.SpanKindClient, codes.Ok},
-		{gotel.SpanKindProducer, gotel.StatusCodeError, trace.SpanKindProducer, codes.Error},
-		{gotel.SpanKindConsumer, gotel.StatusCodeUnset, trace.SpanKindConsumer, codes.Unset},
-		{gotel.SpanKind(-1), gotel.StatusCode(-1), trace.SpanKindInternal, codes.Unset},
+		{keelotel.SpanKindInternal, keelotel.StatusCodeUnset, trace.SpanKindInternal, codes.Unset},
+		{keelotel.SpanKindClient, keelotel.StatusCodeOk, trace.SpanKindClient, codes.Ok},
+		{keelotel.SpanKindProducer, keelotel.StatusCodeError, trace.SpanKindProducer, codes.Error},
+		{keelotel.SpanKindConsumer, keelotel.StatusCodeUnset, trace.SpanKindConsumer, codes.Unset},
+		{keelotel.SpanKind(-1), keelotel.StatusCode(-1), trace.SpanKindInternal, codes.Unset},
 	} {
-		_, span := tracer.Start(context.Background(), "kind", gotel.WithSpanKind(tt.kind))
+		_, span := tracer.Start(context.Background(), "kind", keelotel.WithSpanKind(tt.kind))
 		span.SetStatus(tt.status, "status")
 		span.End()
 		s := recorder.Ended()[len(recorder.Ended())-1]

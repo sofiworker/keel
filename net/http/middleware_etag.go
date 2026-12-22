@@ -1,10 +1,10 @@
-package ghttp
+package http
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"net/http"
+	stdhttp "net/http"
 	"strconv"
 	"strings"
 )
@@ -71,7 +71,7 @@ func ETag(opts ...ETagOption) Middleware {
 	return func(next Handler) Handler {
 		return func(ctx context.Context, req *Request, resp *Response) error {
 			r := req.Raw
-			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if resp.Written() || (r.Method != stdhttp.MethodGet && r.Method != stdhttp.MethodHead) {
 				return next(ctx, req, resp)
 			}
 			orig := resp.Writer
@@ -82,19 +82,18 @@ func ETag(opts ...ETagOption) Middleware {
 				state: etagBuffering,
 			}
 			resp.Writer = w
-			defer func() { resp.Writer = orig }()
-			err := next(ctx, req, resp)
-			if err != nil {
-				// handler 已开始写入时按原样提交缓冲（Response 已标记为 written）；否则不写任何内容，交给外层错误链
-				// If the handler already started writing, commit the buffer as is (Response is marked
-				// written); otherwise write nothing and leave the error to the outer chain.
+			defer func() {
 				if w.state == etagBuffering && w.hasStatus {
-					w.passthrough()
+					resp.discardBuffered()
 				}
-				return err
+				resp.Writer = orig
+			}()
+			err := next(ctx, req, resp)
+			if err != nil && w.state == etagBuffering && w.hasStatus {
+				// Keep a response explicitly written before an ordinary handler error.
+				w.passthrough()
 			}
-			w.finish(resp)
-			return nil
+			return joinWriteError(err, w.finish(resp))
 		}
 	}
 }
@@ -110,35 +109,43 @@ const (
 // etagWriter 是缓冲响应体以计算 ETag 的 ResponseWriter。
 // etagWriter is a ResponseWriter that buffers the body to compute an ETag.
 type etagWriter struct {
-	orig http.ResponseWriter
+	orig stdhttp.ResponseWriter
 	max  int
 	inm  []string
 
 	state     int
 	status    int
 	hasStatus bool
-	sent      bool
 	buf       []byte
+	writeErr  error
 }
 
 var (
-	_ http.ResponseWriter = (*etagWriter)(nil)
-	_ http.Flusher        = (*etagWriter)(nil)
+	_ stdhttp.ResponseWriter = (*etagWriter)(nil)
+	_ stdhttp.Flusher        = (*etagWriter)(nil)
 )
+
+func (w *etagWriter) discardBuffered() bool {
+	if w.state != etagBuffering || !w.hasStatus {
+		return false
+	}
+	w.hasStatus, w.status, w.buf = false, 0, nil
+	return true
+}
 
 // Header 返回底层响应头。
 // Header returns the underlying headers.
-func (w *etagWriter) Header() http.Header { return w.orig.Header() }
+func (w *etagWriter) Header() stdhttp.Header { return w.orig.Header() }
 
 // Unwrap 返回底层写入器。
 // Unwrap returns the underlying writer.
-func (w *etagWriter) Unwrap() http.ResponseWriter { return w.orig }
+func (w *etagWriter) Unwrap() stdhttp.ResponseWriter { return w.orig }
 
 // WriteHeader 记录状态码；非 200 立即直通，200 且已有 ETag 时立即决策。
 // WriteHeader records the status; non-200 passes through at once, 200 with an existing ETag
 // decides at once.
 func (w *etagWriter) WriteHeader(code int) {
-	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+	if code >= 100 && code < 200 && code != stdhttp.StatusSwitchingProtocols {
 		w.orig.WriteHeader(code)
 		return
 	}
@@ -155,7 +162,7 @@ func (w *etagWriter) decide() {
 	if w.state != etagBuffering {
 		return
 	}
-	if w.status != http.StatusOK {
+	if w.status != stdhttp.StatusOK {
 		w.passthrough()
 		return
 	}
@@ -180,14 +187,13 @@ func (w *etagWriter) decide() {
 func (w *etagWriter) passthrough() {
 	w.state = etagPassthrough
 	if !w.hasStatus {
-		w.status, w.hasStatus = http.StatusOK, true
+		w.status, w.hasStatus = stdhttp.StatusOK, true
 	}
-	w.sent = true
 	w.orig.WriteHeader(w.status)
 	if len(w.buf) > 0 {
 		b := w.buf
 		w.buf = nil
-		_, _ = w.orig.Write(b)
+		_, w.writeErr = w.orig.Write(b)
 	}
 }
 
@@ -199,28 +205,31 @@ func (w *etagWriter) notModified() {
 	h.Del("Content-Type")
 	w.state = etagDiscard
 	w.buf = nil
-	w.sent = true
-	w.orig.WriteHeader(http.StatusNotModified)
+	w.orig.WriteHeader(stdhttp.StatusNotModified)
 }
 
 // Write 写入响应体：缓冲，超过上限则直通。
 // Write writes the body: buffers, and passes through once the cap is exceeded.
 func (w *etagWriter) Write(p []byte) (int, error) {
 	if !w.hasStatus {
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(stdhttp.StatusOK)
 	}
 	switch w.state {
-	case etagPassthrough:
-		return w.orig.Write(p)
 	case etagDiscard:
 		return len(p), nil
-	}
-	if len(w.buf)+len(p) > w.max {
+	case etagBuffering:
+		if len(p) <= w.max-len(w.buf) {
+			w.buf = append(w.buf, p...)
+			return len(p), nil
+		}
 		w.passthrough()
-		return w.orig.Write(p)
 	}
-	w.buf = append(w.buf, p...)
-	return len(p), nil
+	if w.writeErr != nil {
+		return 0, w.writeErr
+	}
+	n, err := w.orig.Write(p)
+	w.writeErr = err
+	return n, err
 }
 
 // FlushError 表示流式输出：放弃计算并直通后再刷新。
@@ -229,23 +238,27 @@ func (w *etagWriter) FlushError() error {
 	if w.state == etagBuffering {
 		w.passthrough()
 	}
-	return http.NewResponseController(w.orig).Flush()
+	if w.writeErr != nil {
+		return w.writeErr
+	}
+	w.writeErr = stdhttp.NewResponseController(w.orig).Flush()
+	return w.writeErr
 }
 
-// Flush 实现 http.Flusher。
-// Flush implements http.Flusher.
+// Flush 实现 stdhttp.Flusher。
+// Flush implements stdhttp.Flusher.
 func (w *etagWriter) Flush() { _ = w.FlushError() }
 
 // finish 在 handler 返回后收尾：计算 ETag，处理 If-None-Match，提交缓冲。
 // finish wraps up after the handler: computes the ETag, handles If-None-Match, commits the buffer.
-func (w *etagWriter) finish(resp *Response) {
+func (w *etagWriter) finish(resp *Response) error {
 	if w.state == etagDiscard {
 		// 让访问日志看到真实状态 / let access logs see the real status
-		resp.statusCode, resp.size = http.StatusNotModified, 0
-		return
+		resp.statusCode, resp.size = stdhttp.StatusNotModified, 0
+		return w.writeErr
 	}
 	if w.state != etagBuffering || !w.hasStatus {
-		return
+		return w.writeErr
 	}
 	h := w.orig.Header()
 	et := h.Get("Etag")
@@ -255,13 +268,14 @@ func (w *etagWriter) finish(resp *Response) {
 	}
 	if etagMatch(w.inm, et) {
 		w.notModified()
-		resp.statusCode, resp.size = http.StatusNotModified, 0
-		return
+		resp.statusCode, resp.size = stdhttp.StatusNotModified, 0
+		return w.writeErr
 	}
 	if h.Get("Content-Length") == "" && h.Get("Content-Encoding") == "" {
 		h.Set("Content-Length", strconv.Itoa(len(w.buf)))
 	}
 	w.passthrough()
+	return w.writeErr
 }
 
 // etagCompute 计算弱 ETag。
