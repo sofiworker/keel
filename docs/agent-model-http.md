@@ -1,9 +1,12 @@
-# Model HTTP adapter
+# Model HTTP integration
 
 **English** | [简体中文](zh-CN/agent-model-http.md) | [Documentation](README.md)
 
-[Source](../agent/adapters/modelhttp/) · `github.com/sofiworker/keel/agent/adapters/modelhttp`
+The `agent` package does not include a vendor-specific model HTTP adapter.
+Implement `agent.Client` to translate `Request` and `Response` to the selected
+provider protocol. Authentication helpers for ordinary HTTP clients are
+available as `Authenticator`, `APIKeyAuth`, `BasicAuth`, `CachedTokenAuth` and
+`AuthRoundTripper`.
 
-New(protocol, transport) combines independent model protocols and HTTP transport. Generate validates common parameters, then encodes, sends and decodes. Protocol implementations own logical-to-vendor model mapping, separate vendor configuration, authentication, content conversion, status errors, usage and finish reasons.
-
-No default JSON gateway protocol or vendor implementation is provided. Transport does not retry and decode failures do not resend requests. Non-HTTP backends can implement model.Client directly.
+Protocol adapters can also implement `StreamClient` and
+`ContextCompactingClient` when the provider supports those capabilities.

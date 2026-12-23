@@ -30,6 +30,7 @@ type Agent struct {
 	done        chan struct{}
 	temporary   bool
 	inputQueue  *Queue[InputMessage]
+	queues      map[string]*Queue[InputMessage]
 	commands    chan agentCommand
 	modelSlot   chan struct{}
 	toolSlot    chan struct{}
@@ -88,6 +89,7 @@ func New(binding Binding, options ...Option) (*Agent, error) {
 	}
 	a.commands = make(chan agentCommand)
 	a.inputQueue = NewQueue[InputMessage](a.limits.QueueCapacity)
+	a.queues = make(map[string]*Queue[InputMessage])
 	a.modelSlot = make(chan struct{}, 1)
 	a.toolSlot = make(chan struct{}, 1)
 	return a, nil
@@ -232,28 +234,28 @@ func WithSessionWorkspace(workspace Workspace) SessionOption {
 	return func(options *sessionOptions) error { value := clone(workspace); options.workspace = &value; return nil }
 }
 func (a *Agent) initializeSession(ctx context.Context, options ...SessionOption) (*Agent, error) {
-	s, err := a.newSession(ctx, options...)
+	checkpoint, err := a.newSession(ctx, options...)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.store.Create(ctx, s.session.checkpoint); err != nil {
+	if err := a.store.Create(ctx, checkpoint); err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
-	return s, nil
+	return a.bindSession(checkpoint, false), nil
 }
-func (a *Agent) newSession(ctx context.Context, options ...SessionOption) (*Agent, error) {
+func (a *Agent) newSession(ctx context.Context, options ...SessionOption) (Checkpoint, error) {
 	config := sessionOptions{modelID: a.binding.Model.ID}
 	for _, option := range options {
 		if option == nil {
-			return nil, ErrConfig
+			return Checkpoint{}, ErrConfig
 		}
 		if err := option(&config); err != nil {
-			return nil, err
+			return Checkpoint{}, err
 		}
 	}
 	binding, err := a.model(config.modelID, "")
 	if err != nil {
-		return nil, err
+		return Checkpoint{}, err
 	}
 	checkpoint := Checkpoint{ID: newID(), ModelID: binding.Model.ID, ModelRevision: binding.Model.Revision, CompactionMode: a.mode, Workspace: clone(a.workspace)}
 	if config.workspace != nil {
@@ -262,22 +264,22 @@ func (a *Agent) newSession(ctx context.Context, options ...SessionOption) (*Agen
 	}
 	if a.workspaceProvider != nil && config.workspace == nil {
 		if a.sandbox == nil {
-			return nil, ErrConfig
+			return Checkpoint{}, ErrConfig
 		}
 		checkpoint.Workspace, err = a.workspaceProvider.Resolve(ctx, WorkspaceContext{AgentID: a.id, SessionID: checkpoint.ID, SandboxID: a.sandbox.ID()})
 		if err != nil {
-			return nil, err
+			return Checkpoint{}, err
 		}
 	}
 	if a.sandbox != nil {
 		checkpoint.WorkspaceBinding, err = a.workspaceResolver.Resolve(ctx, a.sandbox, checkpoint.Workspace)
 		if err != nil {
-			return nil, err
+			return Checkpoint{}, err
 		}
 	} else if checkpoint.Workspace.ID != "" {
-		return nil, ErrConfig
+		return Checkpoint{}, ErrConfig
 	}
-	return a.bindSession(checkpoint, false), nil
+	return checkpoint, nil
 }
 func (a *Agent) loadSession(ctx context.Context, sessionID string) (*Agent, error) {
 	checkpoint, err := a.store.Load(ctx, sessionID)
@@ -322,13 +324,11 @@ func (a *Agent) Chat(ctx context.Context, message Message) (Checkpoint, error) {
 		_, err := input.Enqueue(ctx, QueuedMessage{Value: InputMessage{Message: message}})
 		return err
 	}), nil, func() error {
-		if _, err := a.newSession(ctx); err != nil {
+		checkpoint, err := a.newSession(ctx)
+		if err != nil {
 			return err
 		}
-		a.mu.Lock()
-		a.temporary = true
-		a.inputQueue = NewQueue[InputMessage](a.limits.QueueCapacity)
-		a.mu.Unlock()
+		a.bindSession(checkpoint, true)
 		prepared = true
 		return nil
 	})
@@ -347,8 +347,30 @@ func (a *Agent) Chat(ctx context.Context, message Message) (Checkpoint, error) {
 func (a *Agent) bindSession(checkpoint Checkpoint, temporary bool) *Agent {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if !temporary {
+		for id, queue := range a.queues {
+			if len(queue.Items()) == 0 {
+				delete(a.queues, id)
+			}
+		}
+	}
+	wasUnbound := a.session == nil
 	a.session = &Session{checkpoint: clone(checkpoint)}
 	a.temporary = temporary
+	if temporary {
+		a.inputQueue = NewQueue[InputMessage](a.limits.QueueCapacity)
+	} else if queue, ok := a.queues[checkpoint.ID]; ok {
+		a.inputQueue = queue
+	} else {
+		// The queue created in New is unbound. Reuse it for the first
+		// persistent session so inputs enqueued before Run are preserved.
+		if wasUnbound {
+			a.queues[checkpoint.ID] = a.inputQueue
+		} else {
+			a.inputQueue = NewQueue[InputMessage](a.limits.QueueCapacity)
+			a.queues[checkpoint.ID] = a.inputQueue
+		}
+	}
 	a.context = NewContext(a.compactor)
 	a.context.state = clone(checkpoint.Context)
 	a.context.labels = a.labels
@@ -358,6 +380,26 @@ func (a *Agent) bindSession(checkpoint Checkpoint, temporary bool) *Agent {
 // RunWithSession explicitly restores an existing session before running the Agent.
 func (a *Agent) RunWithSession(ctx context.Context, sessionID string, source Source, dispatch Dispatch) error {
 	return a.execute(ctx, source, dispatch, func() error { _, err := a.loadSession(ctx, sessionID); return err })
+}
+
+// NewSession creates and selects a persistent session without running a Source.
+// The returned session can be started with Run or RunWithSession.
+func (a *Agent) NewSession(ctx context.Context, options ...SessionOption) (SessionID, error) {
+	if !a.executionMu.TryLock() {
+		return "", ErrSessionBusy
+	}
+	defer a.executionMu.Unlock()
+	a.mu.RLock()
+	running := a.running
+	a.mu.RUnlock()
+	if running {
+		return "", ErrSessionBusy
+	}
+	session, err := a.initializeSession(ctx, options...)
+	if err != nil {
+		return "", err
+	}
+	return session.SessionID(), nil
 }
 
 func (s *Agent) ID() string { return s.id }

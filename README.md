@@ -66,11 +66,11 @@ Pass a local UDP socket and an upstream address to
 `forward.NewUDPBridge`. Closing the bridge or the local socket releases active
 sessions and lets `Start` return.
 
-Create an Agent with `agent.New(generate, options...)`, then call
-`a.Run(ctx, next, dispatch)`. The input source supplies user messages and tool
-results. Dispatch delivers answers and forwards tool calls. Run returns the
-session history and any error. The optional `WithContext` function prepares
-the history for each model request.
+Create an Agent with a model `Binding` and an explicit prompt, then call
+`a.Run(ctx, source, dispatch)`. The input source supplies user messages and
+Dispatch receives committed events and optional streaming deltas. Use
+`NewSession` or `RunWithSession` when the application needs explicit Session
+selection. See [Agent SDK](docs/agent.md) and the [examples](docs/agent-examples.md).
 
 ## Documentation
 

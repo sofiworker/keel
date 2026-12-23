@@ -34,6 +34,7 @@ type Checkpoint struct {
 type ModelReport struct {
 	TurnID       string
 	ModelCallID  string
+	ActualModel  string
 	Usage        *Usage
 	FinishReason FinishReason
 }

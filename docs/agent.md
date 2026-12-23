@@ -2,65 +2,74 @@
 
 **English** | [简体中文](zh-CN/agent.md) | [Documentation](README.md)
 
-[Source](../agent/) · import subpackages such as `github.com/sofiworker/keel/agent/core` and `github.com/sofiworker/keel/agent/runtime`; the `agent/` directory itself is not a Go package.
+The SDK is the root Go package at `github.com/sofiworker/keel/agent`. There are
+no `agent/core`, `agent/runtime`, `agent/model`, or `agent/tool` subpackages.
+The implementation guide is [agent/README.md](../agent/README.md), and the
+design notes are [agent/DESIGN.md](../agent/DESIGN.md).
 
-## SDK examples and redesign status
+## Execution
 
-See [Agent examples](agent-examples.md) for executable session and tool examples, maintained as Go Example tests alongside the implementation.
+Create an Agent with a `Binding` and an explicit `Prompt`.
 
-**Breaking change:** Runner rejects empty requests, undeclared tool calls and malformed responses. Schema output requires a configured validator before execution.
+```go
+runner, err := agent.New(
+    agent.Binding{Model: model, Client: client},
+    agent.WithPrompt(agent.StaticPrompt("Answer briefly.")),
+)
+if err != nil {
+    return err
+}
+err = runner.Run(ctx, agent.PromptsSource("hello"), dispatch)
+```
 
+`Run` creates a persistent session on first use and continues the current
+session on later calls. `NewSession` creates and selects a session without
+running input. `RunWithSession` loads a stored session by ID. `Chat` runs one
+temporary request without reading or writing the Store.
 
-Under development; prohibited for production use. See [Development](development.md).
+The Agent owns the execution loop. It records Turns, model calls, tool
+executions, approvals, context snapshots, compaction records, artifacts and
+ordered events. A cancelled run keeps pending input in that session's queue.
+Queues are isolated by Session ID when switching with `RunWithSession`. Pending
+queue contents are in-memory and are not checkpointed. The Source should
+redeliver unacknowledged input after a process restart. Its `InputWriter` is
+valid only while `Source.Run` is active.
 
-The `agent/core` package provides data structures and tool execution contracts; `agent/sandbox` provides an in-process memory environment. This is a fresh rewrite with no compatibility guarantees for previous APIs or storage formats.
+## Model and input contracts
 
-- Session: metadata, turns, storage version, and timestamps.
-- Turn: metadata, messages, model calls, tool executions with approvals, an optional summary, and status.
-- Message: role, multimodal content, structured tool requests or results.
-- ModelCall: requested and actual models, retry references, usage, and timing.
+`Model`, `Binding`, `Client`, `Request` and `Response` are vendor-neutral
+contracts. Applications provide the model protocol adapter through `Client`.
+`Counter` supplies model-specific input measurement when the conservative JSON
+byte counter is insufficient. `StreamClient` enables streaming output and
+`ClientHook` decorates requests and responses.
 
-Models, agents, and environments use identifiers and execution-version references. Core types contain no vendor protocols or credentials. `TurnNotification` represents presentation notifications, not automatic model instructions. Call results reference message IDs without duplicating message bodies.
+`Source` implementations include `SourceFunc`, `MessagesSource`,
+`PromptsSource`, `FileSource`, `ChanSource`, `TextChanSource`, `TopicSource`
+and `HTTPSource`. `Dispatch` receives committed events and optional streaming
+deltas. `Events` reads committed events by sequence for replay.
 
-Structs do not enforce append-only storage, CAS, or authorization. runtime provides non-streaming execution; session/memory provides CAS and commit logs. Streaming and pagination remain unimplemented. Slices contain ordered supplied data; partial-loading semantics are not defined at this stage.
+## Tools and environments
 
-## Timestamps
+`Spec` and `Toolset` define dynamic tools. `ToolPolicy` and `ToolAuthorizer`
+control availability, automatic authorization and approval requests. Deferred
+tools return an `ExecutionID` and later use `ReportToolResult`.
 
-All timestamps use `int64` Unix milliseconds, generated with `time.Now().UnixMilli()`. Optional timestamps use `*int64`; `nil` means unset, such as an unfinished execution or no expiration configured. Timestamps do not provide message ordering or CAS.
+`Sandbox` exposes a mediated `FileSystem` and `Executor`. The package includes
+memory and local file-system implementations, while applications provide file
+tools and command policies through `ToolProvider`.
 
-**Breaking change:** timestamp fields change from `time.Time` / `*time.Time` to `int64` / `*int64`. JSON values change from time strings to numbers or null.
+## Context and storage
 
-**Breaking change:** `Turn.Summaries []Summary` becomes `Turn.Summary *Summary`; nil indicates no summary.
+`Context` builds each model request, measures the effective input, renders
+labels and supports local or provider compaction. Large text and parts can be
+stored in an `ArtifactStore` and exposed through `read_artifact` when the model
+supports tools.
 
-## Agent core
+`MemoryStore` provides copy-on-read snapshots, revision checks, operation
+deduplication and event history. Durable storage is supplied by implementing
+the `Store` interfaces. Store creation and commit failures stop external work
+without leaving an in-memory session selected when creation did not succeed.
 
-`core.Agent` is behavioral configuration containing ID, Version, Name, Prompt, Tools and ContextPolicy. Tools directly hold reusable implementations as `[]Tool`; execution capabilities are injected per call through ToolContext. An agent without tools serves ordinary chat.
-
-**Breaking change:** `Agent.Model` is removed. Sessions provide model selection; an explicit selection for a turn overrides the session selection and is recorded in `Turn.Metadata.Model`. Model calls must be rejected when neither specifies a model. The runtime owns model clients; agents hold neither model selection nor model clients. runtime.Run resolves session or per-turn selections and invokes model.Client.
-
-- **Breaking change**: removed Agent.Workspace, Agent.Scope, Agent.Sandbox, Scope, WorkspaceRef, and SandboxRef. Session/Turn/Approval now use EnvironmentBinding with ID, Revision, PolicyVersion, and Dir; references grant no access.
-- **Breaking change**: Tool.Execute now explicitly receives ToolContext with per-call file, network, and resource-request capabilities; no global environment or mutable shared tool binding is required.
-- Prompt holds static system instructions and ordered Skill/Resource sources. Selecting a system slot does not establish source trust.
-- Sessions reference agents; turns record adopted bindings. These structs do not enforce permissions or execute conversations.
-
-See [Runtime](agent-runtime.md) for execution; independent adapters provide wire protocol mapping.
-
-## In-memory Sandbox
-
-See [Sandbox usage](agent-sandbox.md) and the [design document](agent-sandbox.md).
-
-The built-in memory implementation provides caller-defined virtual directories, resource bindings, file content versions, audit, snapshots, immediate/explicit synchronization, and resource requests. The local adapter explicitly imports host directories and writes changes with conflict checks; httpgate provides controlled HTTP. Environment creation needs no host directory, database, or third-party sandbox and never automatically spills state to disk.
-
-Runtime allocates a separate memory Sandbox per Session by default. Applications call Sync on explicit Turn/Session completion. Custom in-process Go tools remain trusted host code and are not isolated at the OS level. Core data structures alone enforce no policy; Sandbox interfaces enforce the mediated operations described above.
-
-## Tool sets and execution
-
-**Breaking change**: removed ToolRef and Registry. Agent.Tools is now []Tool. tool.New(agent.Tools, options...) directly builds a set with frozen descriptions/versions and unique names. Definitions exposes model descriptions; Execute validates, explicitly authorizes, and dispatches calls. Execution Binding.ID is the tool name.
-
-NewFunction adapts typed callbacks; per-call ToolContext supplies environment capabilities. Execution defaults to denial without an authorizer and never automatically retries or persists history. See [tool documentation](agent-tools.md) and ExampleNew.
-
-## Agent and model execution
-
-A basic [agent.Runner](agent-runner.md) uses vendor-neutral [model.Client](agent-model.md). [Protocol composition](agent-model-http.md) is separate from [HTTP transport](agent-http-transport.md). Breaking change: the previous HTTP Codec/JSONCodec entry point is removed; callers must supply a protocol implementation. [runtime.Runtime](agent-runtime.md) records Session/Turn and call facts, supports cancellation and allocates independent sandboxes. [session/memory](agent-session.md) provides atomic commits and operation deduplication. Disk persistence, approval resumption and restart recovery remain unimplemented.
-
-Per-call context construction, budget checks and atomic snapshot recording are available; see [Context](agent-context.md). Automatic summarization can be explicitly enabled with a separate Compactor. Missing Builders use unknown-budget compatibility mode.
+See [Agent examples](agent-examples.md), [Model contracts](agent-model.md),
+[Context](agent-context.md), [Tools](agent-tools.md), [Sandbox](agent-sandbox.md)
+and [Session storage](agent-session.md) for focused details.

@@ -193,7 +193,7 @@ func (r *agentLoop) run() error {
 			if result.opID != r.opID || result.turnID != r.state.ActiveTurnID {
 				if result.kind == "model" && result.response.Usage != nil {
 					next := clone(r.state)
-					next.ModelReports = append(next.ModelReports, ModelReport{TurnID: result.turnID, ModelCallID: result.modelCallID, Usage: clone(result.response.Usage), FinishReason: result.response.FinishReason})
+					next.ModelReports = append(next.ModelReports, ModelReport{TurnID: result.turnID, ModelCallID: result.modelCallID, ActualModel: result.response.ActualModel, Usage: clone(result.response.Usage), FinishReason: result.response.FinishReason})
 					if err := r.commit(next, "ModelUsageReconciled", result.modelCallID, nil); err != nil {
 						return err
 					}
@@ -620,6 +620,9 @@ func (r *agentLoop) generate() {
 }
 func (r *agentLoop) acceptResponse(response Response) error {
 	response = clone(response)
+	if (response.FinishReason == FinishLength || response.FinishReason == FinishFiltered) && response.Message.Role == "" {
+		response.Message.Role = Assistant
+	}
 	if response.FinishReason != FinishCompaction && response.Message.ID == "" {
 		response.Message.ID = newID()
 	}
@@ -630,6 +633,7 @@ func (r *agentLoop) acceptResponse(response Response) error {
 	turn := &next.Turns[len(next.Turns)-1]
 	call := &turn.ModelCalls[len(turn.ModelCalls)-1]
 	call.Status = "completed"
+	call.ActualModel = response.ActualModel
 	call.Usage = clone(response.Usage)
 	call.FinishReason = response.FinishReason
 	if response.Compaction != nil {
@@ -663,6 +667,15 @@ func (r *agentLoop) acceptResponse(response Response) error {
 		next.ActiveTurnID = ""
 		return r.commit(next, "TurnFinished", "", &message)
 	}
+	if response.FinishReason == FinishLength || response.FinishReason == FinishFiltered {
+		reason := modelFinishError(response.FinishReason)
+		turn.Status = Failed
+		turn.Failure = reason.Error()
+		now := time.Now()
+		turn.Ended = &now
+		next.ActiveTurnID = ""
+		return r.commit(next, "TurnFinished", turn.Failure, &message)
+	}
 	for _, toolCall := range message.Calls {
 		spec, _ := r.tools.find(toolCall.Name)
 		turn.Executions = append(turn.Executions, ToolExecution{ID: newID(), Call: toolCall, ModelCallID: call.ID, ToolVersion: spec.Version, Status: "pending"})
@@ -686,6 +699,9 @@ func (r *agentLoop) validateResponse(response Response) error {
 	if response.FinishReason == FinishStop && len(response.Message.Calls) == 0 {
 		return nil
 	}
+	if (response.FinishReason == FinishLength || response.FinishReason == FinishFiltered) && len(response.Message.Calls) == 0 {
+		return nil
+	}
 	if response.FinishReason != FinishTools || len(response.Message.Calls) == 0 {
 		return ErrModelResponse
 	}
@@ -705,6 +721,17 @@ func (r *agentLoop) validateResponse(response Response) error {
 		seen[call.ID] = true
 	}
 	return nil
+}
+
+func modelFinishError(reason FinishReason) error {
+	switch reason {
+	case FinishLength:
+		return ErrModelLength
+	case FinishFiltered:
+		return ErrModelFiltered
+	default:
+		return ErrModelResponse
+	}
 }
 func (r *agentLoop) failCall(err error) error {
 	next := clone(r.state)
@@ -849,12 +876,17 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 	s.inputQueue.reopen()
 	s.done = make(chan struct{})
 	state := clone(s.session.checkpoint)
+	inputQueue := s.inputQueue
+	session := s.session
 	s.mu.Unlock()
 	runCtx, cancel := context.WithCancel(ctx)
+	sourceCtx, cancelSource := context.WithCancel(runCtx)
+	defer cancelSource()
+	input := agentInput{agent: s, session: session, queue: inputQueue, ctx: sourceCtx}
 	r := newAgentLoop(s, state, runCtx)
 	defer func() {
 		cancel()
-		s.inputQueue.Close()
+		inputQueue.Close()
 		r.workers.Wait()
 		s.mu.Lock()
 		s.running = false
@@ -881,8 +913,11 @@ func (s *Agent) run(ctx context.Context, source Source, dispatch Dispatch) error
 	r.workers.Add(1)
 	go func() {
 		defer r.workers.Done()
-		err := runTask(runCtx, func(ctx context.Context) taskResult { return taskResult{err: source.Run(ctx, agentInput{s})} }).err
-		s.inputQueue.Close()
+		err := runTask(sourceCtx, func(ctx context.Context) taskResult {
+			defer cancelSource()
+			return taskResult{err: source.Run(ctx, input)}
+		}).err
+		inputQueue.Close()
 		select {
 		case r.sourceDone <- err:
 		case <-runCtx.Done():

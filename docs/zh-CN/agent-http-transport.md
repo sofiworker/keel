@@ -2,10 +2,9 @@
 
 [English](../agent-http-transport.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../agent/transport/httptransport/) · `github.com/sofiworker/keel/agent/transport/httptransport`
+根 `agent` 包使用标准 `net/http` 契约，没有独立的 transport 子包。
+`AuthRoundTripper` 克隆请求，调用 `Authenticator`，然后交给指定的基础 Transport。
+`NewAuthHTTPClient` 在保留原 Client 设置的同时套用认证。
 
-仅处理 HTTP 方法、URL、请求头、正文、状态码与响应头，不认识模型或厂商。响应状态码原样交给协议实现处理。默认超时 60 秒、请求与响应各限制 8 MiB、不自动重试、不跟随重定向、不读取环境代理。
-
-通过 WithTransport 注入标准 http.RoundTripper。例如应用组合层可传入现有 `net/http/client` 的 Client.RoundTripper()，复用传输配置；这不会执行 http 中间件、状态码判定或请求重试编排，agent 本身不依赖 http。注入传输属于可信实现，可以自行改变底层代理等行为。
-
-当前缓冲完整响应，不支持流式或 SSE。Close 关闭支持该能力的传输的空闲连接；共享传输的生命周期由调用方协调。
+`HTTPSource` 是向运行中的 Agent 投递用户消息的输入源和 Handler，返回排队 ID。
+事件重放和流式响应通过 `Dispatch` 与 `Events` 暴露，HTTP/SSE 展示层由应用负责。

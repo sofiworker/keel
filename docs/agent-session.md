@@ -2,10 +2,17 @@
 
 **English** | [简体中文](zh-CN/agent-session.md) | [Documentation](README.md)
 
-[Source](../agent/session/) · `github.com/sofiworker/keel/agent/session`
+[Source](../agent/store.go) · `github.com/sofiworker/keel/agent`
 
-Reader, Creator and Writer are small interfaces composed by Store. Create accepts an empty session with version zero and initializes its version. Commit submits the current state of one Turn using SessionID, ExpectedVersion and OperationID. Messages belong to Session.Turns; call records reference message IDs.
+`Store` is composed from `SessionReader`, `SessionWriter` and `EventReader`.
+`MemoryStore` is the built-in implementation. It copies data across storage
+boundaries, checks the expected revision, deduplicates an `OperationID` and
+keeps ordered events.
 
-The [memory implementation](../agent/session/memory/store.go) atomically checks versions and active turns. Identical operation retries return their original version; changed contents conflict. Existing messages, terminal calls and completed turns cannot be rewritten. History retains commit records. All data crossing storage boundaries is copied. No crash durability, capacity limits or compaction is provided; repository development restrictions apply.
+Commits reject rewrites to existing messages, tool calls, model calls and
+terminal Turns. A persistent Store can replace `MemoryStore` through
+`WithStore`. It must provide atomic checkpoint and event commits and should
+preserve the same copy, revision and operation-deduplication guarantees.
 
-Store is a trusted runtime boundary, not tool authorization or wire-content validation. CAS does not provide exactly-once external effects or a transaction spanning model calls, tools and host synchronization.
+The SDK does not provide a disk or database Store. Restart durability belongs
+to the injected Store implementation.

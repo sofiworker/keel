@@ -42,7 +42,13 @@ func (a *Agent) prepareInput(value InputMessage) (InputMessage, error) {
 }
 
 // agentInput copies producer-owned messages before handing them to the queue.
-type agentInput struct{ agent *Agent }
+// It is bound to its Source's lifetime and Session.
+type agentInput struct {
+	agent   *Agent
+	session *Session
+	queue   *Queue[InputMessage]
+	ctx     context.Context
+}
 
 func (w agentInput) Enqueue(ctx context.Context, item QueuedMessage) (string, error) {
 	ids, err := w.EnqueueBatch(ctx, []QueuedMessage{item})
@@ -52,8 +58,20 @@ func (w agentInput) Enqueue(ctx context.Context, item QueuedMessage) (string, er
 	return ids[0], nil
 }
 func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if w.ctx.Err() != nil {
+		return nil, ErrClosed
+	}
 	w.agent.inputMu.Lock()
 	defer w.agent.inputMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if w.ctx.Err() != nil {
+		return nil, ErrClosed
+	}
 	items = append([]QueuedMessage(nil), items...)
 	for i := range items {
 		value, err := w.agent.prepareInput(items[i].Value)
@@ -72,14 +90,14 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 		w.agent.mu.RLock()
 		accepted := false
 		conflict := false
-		for _, turn := range w.agent.session.checkpoint.Turns {
+		for _, turn := range w.session.checkpoint.Turns {
 			if turn.InputID == item.ID {
 				accepted = true
 				conflict = turn.InputDigest != "" && turn.InputDigest != item.Value.digest
 				break
 			}
 		}
-		if slices.Contains(w.agent.session.checkpoint.CancelledInputs, item.ID) {
+		if slices.Contains(w.session.checkpoint.CancelledInputs, item.ID) {
 			accepted = true
 		}
 		w.agent.mu.RUnlock()
@@ -94,7 +112,7 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 			}
 			continue
 		}
-		if err := w.agent.inputQueue.Update(item.ID, func(old InputMessage) InputMessage {
+		if err := w.queue.Update(item.ID, func(old InputMessage) InputMessage {
 			if old.digest != item.Value.digest {
 				conflict = true
 				return old
@@ -120,7 +138,7 @@ func (w agentInput) EnqueueBatch(ctx context.Context, items []QueuedMessage) ([]
 		pending = append(pending, item)
 	}
 	if len(pending) > 0 {
-		if _, err := w.agent.inputQueue.EnqueueBatch(ctx, pending); err != nil {
+		if _, err := w.queue.EnqueueBatch(ctx, pending); err != nil {
 			return nil, err
 		}
 	}

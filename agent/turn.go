@@ -49,6 +49,7 @@ type Turn struct {
 type ModelCall struct {
 	ID            string
 	Status        string
+	ActualModel   string
 	Tools         []ToolDefinition
 	ToolVersions  map[string]string
 	Input         Measurement

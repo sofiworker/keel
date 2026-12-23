@@ -6,6 +6,8 @@
 
 ### Fixed
 
+- `agent`：Session 创建失败时不再把不存在于 Store 的 Session 留在 Agent 内存中；切换 Session 时输入队列按 Session ID 隔离。
+- `agent`：模型以 `length` 或 `filtered` 结束时保存可识别的失败原因、结束原因、Usage 和实际模型；新增 `ErrModelLength` 与 `ErrModelFiltered`。
 - `net.Listener.Close` 保留已由 `Accept` 返回的活动连接，并在这些连接关闭后退出 reactor；同时回收尚未交付的连接。
 - `agent`：`InputWriter.Enqueue` 对未知 `ModelID` 直接返回 `ErrModelBindingUnavailable`；绕过校验进入循环的此类输入记为失败的 Turn 并 Ack，不再让 `Run` 退出并丢弃该输入。
 - `agent`：审批决定之后工具策略发生变更时，该调用以新增的 `ErrApprovalStale` 结果记为拒绝，不再改写已决定的 Approval 导致 `ErrCheckpoint` 停止会话。
@@ -19,6 +21,7 @@
 
 ### Changed
 
+- `agent`：新增 `Agent.NewSession`，公开使用 `WithSessionModel` 和 `WithSessionWorkspace` 创建并选择 Session。
 - **破坏性变更：** `http.RequestOf.Data` 移除 context 参数。请求体解码统一使用 handler、`Request.Context()` 与 `Request.Raw.Context()` 共享的上下文；调用方将 `req.Data(ctx)` 改为 `req.Data()`。
 - **破坏性变更**　`http`、`poller`、`resolver` 迁入 `net/`。流处理、转发、抓包、报文和主机网络子包分别归入 `net/stream/`、`net/gateway/`、`net/capture/`、`net/packet/` 和 `net/netinfo/`。调用方需按[迁移指南](docs/zh-CN/migration.md#网络包导入路径)更新导入路径、测试命令和 CI 配置。
 - **破坏性变更：** 移除 `github.com/sofiworker/keel/agent/id` 子包（`id.NewV7()`）。UUID v7 生成收敛为 `agent` 包内部实现（`agent/id.go`），不再导出；google/uuid 改编代码的 BSD 许可证随实现保留在 `agent/LICENSE.uuid`。依赖 `id.NewV7` 的调用方需自备 UUID v7 生成器（如 google/uuid）。

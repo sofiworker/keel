@@ -60,10 +60,11 @@ import (
 调用 `forward.NewUDPBridge` 时传入本地 UDP 套接字和上游地址。
 关闭桥接或本地套接字后，桥接会释放活动会话，`Start` 随之返回。
 
-用 `agent.New(generate, options...)` 创建 Agent，再调用
-`a.Run(ctx, next, dispatch)`。输入源提供用户消息和工具结果，分发函数
-负责交付答复和转发工具调用。Run 返回会话历史和执行错误。可选的
-`WithContext` 函数为每次模型请求准备历史。
+用模型 `Binding` 和显式 Prompt 创建 Agent，再调用
+`a.Run(ctx, source, dispatch)`。输入源提供用户消息，Dispatch 接收已提交事件
+和可选的流式增量。需要显式选择 Session 时使用 `NewSession` 或
+`RunWithSession`。详见 [Agent SDK](docs/zh-CN/agent.md) 和
+[Agent 示例](docs/zh-CN/agent-examples.md)。
 
 ## 文档
 

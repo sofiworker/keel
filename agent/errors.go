@@ -13,6 +13,8 @@ var (
 	ErrSessionBusy             = errors.New("session is already running")
 	ErrSessionNotRunning       = errors.New("session is not running")
 	ErrModelResponse           = errors.New("invalid model response")
+	ErrModelLength             = errors.New("model output length limit reached")
+	ErrModelFiltered           = errors.New("model output filtered")
 	ErrModelBindingUnavailable = errors.New("model binding unavailable")
 	ErrUnsupportedCapability   = errors.New("unsupported capability")
 	ErrContextLimit            = errors.New("context input limit exceeded")

@@ -1,9 +1,10 @@
-# 模型 HTTP 适配器
+# 模型 HTTP 集成
 
 [English](../agent-model-http.md) | **简体中文** | [文档目录](README.md)
 
-[源码](../../agent/adapters/modelhttp/) · `github.com/sofiworker/keel/agent/adapters/modelhttp`
+`agent` 包不包含厂商专用的模型 HTTP 适配器。应用实现 `agent.Client`，将
+`Request` 和 `Response` 转换为目标提供方协议。普通 HTTP Client 的认证辅助能力
+包括 `Authenticator`、`APIKeyAuth`、`BasicAuth`、`CachedTokenAuth` 和
+`AuthRoundTripper`。
 
-New(protocol, transport) 组合独立的模型协议与 HTTP 传输。Generate 先校验公共参数，再依次编码、发送和解码。协议实现负责逻辑模型到厂商模型的映射、独立厂商配置、认证、消息转换、状态码错误、用量和结束原因归一化。
-
-没有默认 JSON 网关协议，也没有内置厂商实现。HTTP 传输不自动重试，协议解码失败不会自动重发请求。非 HTTP 模型实现可以直接实现 model.Client。
+提供方支持时，也可以实现 `StreamClient` 和 `ContextCompactingClient`。

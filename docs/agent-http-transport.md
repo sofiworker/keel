@@ -2,10 +2,12 @@
 
 **English** | [简体中文](zh-CN/agent-http-transport.md) | [Documentation](README.md)
 
-[Source](../agent/transport/httptransport/) · `github.com/sofiworker/keel/agent/transport/httptransport`
+The root `agent` package uses the standard `net/http` contracts. It does not
+provide a separate transport subpackage. `AuthRoundTripper` clones a request,
+applies an `Authenticator` and sends it through the supplied base transport.
+`NewAuthHTTPClient` wraps an existing client while preserving its settings.
 
-Handles HTTP methods, URLs, headers, bodies and status codes without model or vendor knowledge. Protocol implementations receive all status codes. Defaults: 60-second timeout, 8 MiB limits on each request and response, no retries, redirects or environment proxy.
-
-WithTransport accepts a standard http.RoundTripper, including `net/http/client` Client.RoundTripper() from application composition code. This reuses transport configuration, not http middleware, status classification or retry orchestration. agent does not import http. Injected transports are trusted and may customize proxy behavior.
-
-Responses are buffered; streaming and SSE are not implemented. Close closes idle connections where supported. Callers coordinate shared transport ownership.
+`HTTPSource` is an input source and handler for enqueueing user messages into a
+running Agent. It returns an accepted queue ID. Event replay and streaming
+responses are exposed through `Dispatch` and `Events`, leaving the HTTP/SSE
+presentation layer to the application.
