@@ -196,6 +196,7 @@ type conn struct {
 	closed        bool
 	closeErr      error
 	inbound       *poller.RingBuffer
+	overflow      []byte
 	outbound      []byte
 	readWait      chan struct{}
 	readers       int
@@ -248,16 +249,22 @@ func (s *Server) newConn(fd int, sa unix.Sockaddr) (*conn, error) {
 // wakeup, OnTraffic. LT leaves remaining data to the next event; no probe
 // reads here (saves syscalls).
 func (c *conn) onReadable(ev poller.Event) {
+	c.mu.Lock()
+	if c.closed || len(c.overflow) > 0 {
+		c.mu.Unlock()
+		return
+	}
 	buf := c.server.readBuf
 	n, err := unix.Read(c.fd, buf)
 	if n > 0 {
-		c.mu.Lock()
-		if !c.closed {
-			c.inbound.Write(buf[:n])
-			c.notifyRead()
+		written := c.inbound.Write(buf[:n])
+		if written < n {
+			c.overflow = append(c.overflow, buf[written:n]...)
+			_ = c.server.engine.Mod(c.fd, false, len(c.outbound) > 0)
 		}
-		c.mu.Unlock()
+		c.notifyRead()
 	}
+	c.mu.Unlock()
 	if err != nil && err != unix.EAGAIN && err != unix.EWOULDBLOCK {
 		if err == io.EOF {
 			c.closeWith(io.EOF)
@@ -298,7 +305,7 @@ func (c *conn) onWritable(_ poller.Event) {
 		c.mu.Unlock()
 		return
 	}
-	n, err := unix.Write(c.fd, c.outbound)
+	n, err := writeWithoutInterrupt(c.fd, c.outbound)
 	if n > 0 {
 		c.outbound = c.outbound[n:]
 	}
@@ -344,6 +351,26 @@ func (c *conn) Read(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for {
+		if c.inbound.Len() > 0 {
+			n := c.inbound.Read(p)
+			if c.inbound.Len() == 0 && len(c.overflow) > 0 {
+				copied := copy(p[n:], c.overflow)
+				c.overflow = c.overflow[copied:]
+				n += copied
+			}
+			if len(c.overflow) == 0 && n > 0 && !c.closed {
+				_ = c.server.engine.Mod(c.fd, true, len(c.outbound) > 0)
+			}
+			return n, nil
+		}
+		if len(c.overflow) > 0 {
+			n := copy(p, c.overflow)
+			c.overflow = c.overflow[n:]
+			if len(c.overflow) == 0 && !c.closed {
+				_ = c.server.engine.Mod(c.fd, true, len(c.outbound) > 0)
+			}
+			return n, nil
+		}
 		if c.closed {
 			err := c.closeErr
 			if err == nil {
@@ -354,9 +381,6 @@ func (c *conn) Read(p []byte) (int, error) {
 		dl := c.readDeadline
 		if !dl.IsZero() && !time.Now().Before(dl) {
 			return 0, os.ErrDeadlineExceeded
-		}
-		if c.inbound.Len() > 0 {
-			return c.inbound.Read(p), nil
 		}
 		wait := c.readWait
 		c.readers++
@@ -395,23 +419,35 @@ func (c *conn) Write(p []byte) (int, error) {
 	}
 	total := 0
 	if len(c.outbound) == 0 {
-		n, err := unix.Write(c.fd, p)
-		if err == nil {
-			c.mu.Unlock()
-			return n, nil
-		}
-		if err != unix.EAGAIN && err != unix.EWOULDBLOCK {
+		n, err := writeWithoutInterrupt(c.fd, p)
+		if err != nil && err != unix.EAGAIN && err != unix.EWOULDBLOCK {
 			c.mu.Unlock()
 			return n, err
 		}
-		total += n
-		p = p[n:]
+		if n > 0 {
+			total = n
+			p = p[n:]
+		}
+		if len(p) == 0 {
+			c.mu.Unlock()
+			return total, nil
+		}
 	}
 	c.outbound = append(c.outbound, p...)
 	total += len(p)
 	_ = c.server.engine.Mod(c.fd, true, true)
 	c.mu.Unlock()
 	return total, nil
+}
+
+// writeWithoutInterrupt retries a non-blocking write interrupted by a signal.
+func writeWithoutInterrupt(fd int, p []byte) (int, error) {
+	for {
+		n, err := unix.Write(fd, p)
+		if err != unix.EINTR {
+			return n, err
+		}
+	}
 }
 
 // Close 关闭连接（本地关闭，OnClose 收到 nil）。
