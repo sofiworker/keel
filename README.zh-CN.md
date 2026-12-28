@@ -76,7 +76,7 @@ import (
 | [架构](docs/zh-CN/architecture.md) | 包职责与依赖边界 |
 | [迁移指南](docs/zh-CN/migration.md) | 网络包路径、gk 及旧的 g 前缀导入路径迁移 |
 | [平台支持](docs/zh-CN/platform-support.md) | 网络后端、权限、Npcap 和 Wintun |
-| [开发说明](docs/zh-CN/development.md) | 目录、状态、检查项与文档约定 |
+| [开发说明](docs/zh-CN/development.md) | [项目开发约束](docs/zh-CN/development/README.md)、模块检查与文档约定 |
 | [发布流程](docs/zh-CN/release.md) | 5 个模块的版本与发布顺序 |
 | [变更记录](CHANGELOG.md) | 已记录的破坏性变更 |
 
@@ -85,4 +85,5 @@ import (
 ## 参与开发
 
 通过 [GitHub Issues](https://github.com/sofiworker/keel/issues) 和 Pull Request 提交问题或改进。
-问题报告请包含包名、Go 版本、操作系统与最小复现；提交前执行[开发说明](docs/zh-CN/development.md)中的检查。
+问题报告请包含包名、Go 版本、操作系统与最小复现。开发时遵循[Go 库开发规范](docs/zh-CN/development/backend-standards.md)，
+提交前按改动范围执行[模块检查](docs/zh-CN/development.md#检查)，并遵循 [Git 约定](docs/zh-CN/development/git-conventions.md)。

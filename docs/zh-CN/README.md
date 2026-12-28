@@ -62,10 +62,14 @@
 
 ## 开发与维护
 
-- [开发说明](development.md)：状态、源码结构、检查与文档约定。
-- [发布流程](release.md)：版本、多模块 tag 与发布顺序。
-- [变更记录](../../CHANGELOG.md)：破坏性变更。
-- [编码约定](../../AGENTS.md)：仓库规则。
+| 文档 | 内容 |
+| --- | --- |
+| [开发说明](development.md) | 开发状态、仓库结构、[模块检查](development.md#检查)与文档约定 |
+| [项目开发约束](development/README.md) | 按改动查找规则、[AI 代理要求](../../AGENTS.md)与固定版本的 Go 参考资料 |
+| [Go 库开发规范](development/backend-standards.md) | API、并发、错误、依赖、平台支持与测试 |
+| [Git 约定](development/git-conventions.md) | 分支、工作树、提交、PR 与授权范围 |
+| [发布流程](release.md) | 版本、多模块 tag 与发布顺序 |
+| [变更记录](../../CHANGELOG.md) | 破坏性变更 |
 
 ## 阅读约定
 

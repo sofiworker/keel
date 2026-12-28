@@ -36,8 +36,12 @@ Go 标准库的 HTTP 包使用短路径 `"net/http"`。
 
 ## 仓库与导入路径
 
-仓库 module 为 `github.com/sofiworker/keel`。当前顶层包路径和 package 标识符如下。
-除非调用方显式设置 import alias，Go 代码中的选择器默认使用声明的 package 名称。
+根模块路径为 `github.com/sofiworker/keel`。在此前缀后拼接下表中的导入路径即可导入对应的包。
+
+### 包标识符
+
+未显式指定导入别名时，Go 代码使用包声明中的名称。例如导入
+`github.com/sofiworker/keel/net/http/adapters/otel` 后，使用 `httpotel` 访问该包。
 
 | 包 | 导入路径 | package 声明 |
 | --- | --- | --- |

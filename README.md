@@ -82,7 +82,7 @@ selection. See [Agent SDK](docs/agent.md) and the [examples](docs/agent-examples
 | [Architecture](docs/architecture.md) | Package responsibilities and dependency boundaries |
 | [Migration](docs/migration.md) | Network imports, gk and g-prefixed package paths |
 | [Platform support](docs/platform-support.md) | Network backends, privileges, Npcap and Wintun |
-| [Development](docs/development.md) | Repository layout, status, checks and document conventions |
+| [Development](docs/development.md) | [Project standards](docs/development/README.md), module checks and documentation conventions |
 | [Release process](docs/release.md) | Versioning and publishing the five modules |
 | [Changelog](CHANGELOG.md) | Recorded breaking changes |
 
@@ -92,5 +92,6 @@ Chinese documentation is in [docs/zh-CN](docs/zh-CN/README.md).
 
 Report bugs through [GitHub issues](https://github.com/sofiworker/keel/issues) and submit
 changes through pull requests. Include the package, Go version, OS and a minimal reproducer.
-Follow the checks described in [Development](docs/development.md).
+Follow the [Go library standards](docs/development/backend-standards.md),
+[module checks](docs/development.md#checks) and [Git conventions](docs/development/git-conventions.md).
 

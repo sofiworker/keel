@@ -1,41 +1,58 @@
-# Repository Guidelines
+# Keel repository guidelines
 
-## Code Style (Go)
+Keel is a collection of Go libraries under development (pre-v1.0.0). Do not use it
+directly in production. Read the [development guide](docs/development.md) or
+[中文开发说明](docs/zh-CN/development.md) for status, module boundaries and checks.
+The [project standards](docs/development/README.md) explain how to apply these rules.
+Upstream style and layout guides are references.
 
-- Formatting: Format code with `gofmt`; integrate it into your editor or run `go fmt ./...` on touched packages.
-- Naming: Use `camelCase` for variables, `PascalCase` for types, and `snake_case` for file names.
-- Linting: fixes must satisfy `golangci-lint` (same config used in CI).
-- Errors: wrap with context; return early; avoid panics in library code.
-- Concurrency: use contexts where appropriate; avoid data races; prefer channels or mutexes over ad‑hoc globals.
-- Logging: keep logs concise, actionable, and consistent with existing patterns.
-- Public API/flags: changing behavior or flags requires README updates and tests.
-- Context: First parameter for blocking operations
-- Use `go mod tidy` to check or add dependencies
-- Function definitions should be relatively independent to facilitate unit testing 
-- Each function needs to have corresponding unit tests written 
-- Prefer system calls over writing command executions 
-- Implementations for different platforms rely on Golang build tags
-- Expose constants or errors as much as possible to facilitate user-side judgment
-- Prefer defining small interfaces and then composing them, rather than directly defining complete interfaces.
-- Most configurations in config can be set via WithFunc.
+## Scope and Go code
 
-## Tests
+- Keep changes focused. Preserve unrelated edits and avoid repository-wide reformatting.
+  Remove code, options and fixtures made obsolete by the change. Keep regression coverage.
+- Follow the [Go library standards](docs/development/backend-standards.md).
+  Use `gofmt` on touched files, `camelCase` for local names, `PascalCase` for exported
+  types and `snake_case.go` for filenames. Follow Go visibility rules for private types.
+- Keep functions independently testable. Compose small interfaces and prefer
+  `WithXxx` functional options for optional configuration.
+- Put `ctx context.Context` first on blocking operations. Propagate cancellation and
+  deadlines. Define resource ownership and goroutine shutdown. Use channels or mutexes
+  to protect shared state and avoid mutable globals.
+- Return early, wrap errors with context and avoid panics in library code. Export
+  constants and errors that callers need to inspect. Keep logs concise, actionable
+  and consistent with the package. Protect secrets and internal error details.
+- Prefer Go APIs and system calls over shell commands. Isolate platform-specific code
+  with build tags. Keep optional telemetry SDKs in their own adapter modules.
+- Reuse the standard library and existing dependencies. For dependency changes, run
+  `go mod tidy` in the affected module and review the diff. Use `go mod tidy -diff`
+  for a read-only check.
 
-- Location: alongside code as `*_test.go`.
-- Scope: unit tests near behavior changes; table‑driven where it fits.
-- Unless explicitly required, only execute unit tests related to the changes, rather than all unit tests.
-- Run locally: `go test ./...`
+## Tests and validation
 
-## PR & Commit Guidelines
+- Cover every new or changed function with unit tests alongside the code in `*_test.go`.
+  Use table-driven cases where helpful. During development run only the tests related
+  to the change unless broader validation is explicitly required.
+- Choose [checks by change](docs/development.md#checks). Root `./...` excludes
+  the four modules under `otel/adapters/`. Check affected modules separately.
+- Go changes must pass `golangci-lint` with the [repository configuration](.golangci.yml).
+  The [CI workflow](.github/workflows/go.yml) specifies build tags and tool versions.
 
-- Conventional Commits (`feat:`, `fix:`, `chore:` …)
-- Include rationale and tradeoffs in the PR description.
-- Link related issues; note breaking changes clearly.
+## Documentation and delivery
 
-## For AI Coding Agents
+- Public behavior, API or flag changes require tests and updates to both root READMEs
+  and relevant English and Chinese guides. Document breaking changes in the commit,
+  [changelog](CHANGELOG.md) and [migration guide](docs/migration.md).
+- Follow the [Git conventions](docs/development/git-conventions.md). Use Conventional
+  Commits. Explain rationale and tradeoffs, link related issues and describe validation
+  and any breaking changes in the PR.
 
-- Planning: for multi‑step tasks, maintain an explicit plan and mark progress.
-- Preambles: briefly state what you’re about to do before running commands.
-- Validation: run `make check` and `go test ./...` to verify changes.
-- Scope control: avoid touching unrelated files; don’t reformat the repo wholesale.
-- No external network: assume offline; do not add dependencies lightly.
+## For AI coding agents
+
+- Maintain an explicit plan and mark progress for multi-step work. Briefly state what
+  you will do before running commands.
+- Work offline. Use local sources and caches. Report missing prerequisites and continue
+  independent checks. Do not add dependencies lightly.
+- Before handoff run `make check` and `go test ./...` at the root. This is the explicit
+  full-test step after focused tests. `make check` runs `go fmt` and can edit files.
+  Protect unrelated work and report failed or skipped checks.
+- Only commit, push, merge, tag, publish or deploy when explicitly authorized for that action.

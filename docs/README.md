@@ -62,10 +62,14 @@ Documentation for the current development version. See the [project overview](..
 
 ## Development and maintenance
 
-- [Development](development.md): status, source layout, checks and document conventions.
-- [Release process](release.md): versions, module tags and publication order.
-- [Changelog](../CHANGELOG.md): breaking changes.
-- [Coding conventions](../AGENTS.md): repository rules.
+| Guide | Content |
+| --- | --- |
+| [Development](development.md) | Status, source layout, [module checks](development.md#checks) and documentation conventions |
+| [Project standards](development/README.md) | Rules by change, [agent instructions](../AGENTS.md) and pinned Go references |
+| [Go library standards](development/backend-standards.md) | APIs, concurrency, errors, dependencies, platform support and tests |
+| [Git conventions](development/git-conventions.md) | Branches, worktrees, commits, pull requests and authorization |
+| [Release process](release.md) | Versions, module tags and publication order |
+| [Changelog](../CHANGELOG.md) | Breaking changes |
 
 ## Reading conventions
 

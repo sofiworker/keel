@@ -36,9 +36,14 @@ Keel root to check the complete network tree. See the [package guide](networking
 
 ## Repository and import paths
 
-The repository module is `github.com/sofiworker/keel`. The current top-level package
-paths and declared identifiers are listed below. The package identifier is the name
-used by Go selectors unless the caller chooses an explicit import alias.
+The module path is `github.com/sofiworker/keel`. Append the import path in the
+table to this prefix to import a package.
+
+### Package identifiers
+
+Go selectors use the declared package name unless the caller supplies an alias.
+For example, importing `github.com/sofiworker/keel/net/http/adapters/otel` makes
+the package available as `httpotel`.
 
 | Package | Import path | Declared package |
 | --- | --- | --- |
