@@ -1,5 +1,7 @@
 # Keel
 
+<img align="right" src="docs/assets/mascot.svg" alt="Keel 吉祥物" width="180">
+
 [English](README.md) | **简体中文**
 
 面向应用开发的 Go 库集合，覆盖 HTTP、网络、缓存、配置、可观测性与 Agent。

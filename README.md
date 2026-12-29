@@ -1,5 +1,7 @@
 # Keel
 
+<img align="right" src="docs/assets/mascot.svg" alt="Keel mascot" width="180">
+
 **English** | [简体中文](README.zh-CN.md)
 
 Composable Go libraries for HTTP, networking, caching, configuration, telemetry and agents.
